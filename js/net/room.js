@@ -3,7 +3,7 @@
 import { emit, on } from '../core/bus.js';
 import { settings } from '../core/settings.js';
 import { cleanLoad } from './sync.js';
-const VERSION = 1, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const VERSION = 2, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
 const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
 const NAME = `kav-maga-v${VERSION}-${tag || 'open'}`, wait = ms => new Promise(r => setTimeout(r, ms));
 let Peer, run = 0, me = null, link = null, ticks = 0, resume = null, resumeAt = 0;
@@ -41,8 +41,8 @@ async function dial(mine) {
   });
 }
 // Second channel without retransmission, for positions: a late one is worthless
-function quick(c, got) { try { const f = c.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 }); f.onmessage = e => { try { got(JSON.parse(e.data)); } catch (x) { console.warn('fast', x); } }; c.fast = f; } catch (e) { console.warn('fast channel', e); } }
-function fast(c, text, m) { if (c.fast?.readyState === 'open') { if (c.fast.bufferedAmount < 60000) c.fast.send(text); } else if (c.open) c.send(m); }
+function quick(c, got) { try { const f = c.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 }); f.binaryType = 'arraybuffer'; f.onmessage = e => { try { got(typeof e.data === 'string' ? JSON.parse(e.data) : { bin: e.data }); } catch (x) { console.warn('fast', x); } }; c.fast = f; } catch (e) { console.warn('fast channel', e); } }
+function fast(c, text, m) { if (c.fast?.readyState === 'open') { if (c.fast.bufferedAmount < 3000) c.fast.send(text); /* a full line: skip this one, a newer one follows in 50 ms */ } else if (c.open) c.send(m); }
 
 // --- host ---
 function host(p) {
@@ -86,7 +86,7 @@ function lost() {
 // --- both ---
 export function all(m, but) { for (const p of room.people) if (p.conn?.open && p.id !== but) p.conn.send(m); }
 room.all = all; room.to = (id, m) => { const c = room.people.find(p => p.id === id)?.conn; if (c?.open) c.send(m); };
-room.fastAll = (m, but) => { const text = JSON.stringify(m); for (const p of room.people) if (p.conn?.open && p.id !== but) fast(p.conn, text, m); };
+room.fastAll = (m, but) => { const raw = m instanceof ArrayBuffer, text = raw ? m : JSON.stringify(m); if (raw) m = { get bin() { return [...new Uint8Array(text)]; } }; for (const p of room.people) if (p.conn?.open && p.id !== but) fast(p.conn, text, m); };
 room.send = m => { if (link?.open) link.send(m); }; room.fast = m => { if (link?.open) fast(link, JSON.stringify(m), m); };
 function close(quiet) { const p = me, c = link; me = link = null; room.match = null; for (const q of room.people) q.conn?.close(); if (!quiet) room.people = []; room.live = room.host = false; c?.close(); p?.destroy(); }
 export function leave() { run++; resume = null; close(); say('off'); }

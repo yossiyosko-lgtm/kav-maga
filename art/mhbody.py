@@ -14,8 +14,8 @@ def load():
         elif s[0] == 'g': g = s[1]; groups.setdefault(g, [])
         elif s[0] == 'f': groups[g].append([[int(y) - 1 for y in x.split('/')[:2]] for x in s[1:]])
     V = np.array(V); VT = np.array(VT)
-    for n, w in (('caucasian-male-young', 1), ('universal-male-young-averagemuscle-averageweight', .45),
-                 ('universal-male-young-maxmuscle-averageweight', .55), ('male-young-maxmuscle-averageweight-idealproportions', .55)):
+    for n, w in (('caucasian-male-young', 1), ('universal-male-young-averagemuscle-averageweight', .8),
+                 ('universal-male-young-maxmuscle-averageweight', .2), ('male-young-maxmuscle-averageweight-idealproportions', .3)):
         for l in open(P(n + '.target'), encoding='utf-8'):
             if l[0] == '#' or not l.strip(): continue
             i, x, y, z = l.split(); V[int(i)] += w * np.array([float(x), float(y), float(z)])

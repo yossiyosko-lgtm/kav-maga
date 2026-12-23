@@ -6,23 +6,28 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { settings } from '../core/settings.js';
+import { HAZE, U, bakeAir, lit, makeSky } from './light.js';
 import { buildRange } from './range.js';
 import { Nav } from './nav.js';
 
-const SKY = 0xb4c6cc, DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
 export class World {
   constructor(canvas) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.autoUpdate = false; // static map shadows only: cheap on weak GPUs
+    this.renderer.shadowMap.autoUpdate = false; // render() decides when
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.3;
+    // The bodies that throw shadows (soldier.js) are drawn only into the shadow picture, never into the view
+    const shadows = this.renderer.shadowMap, draw = shadows.render.bind(shadows); shadows.render = (lights, scene, camera) => { if (!shadows.needsUpdate) return; const show = v => scene.traverse(o => { if (o.name === 'mesh_shadow') o.visible = v; }); show(true); draw(lights, scene, camera); show(false); };
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(SKY);
+    this.scene.background = HAZE;
     this.camera = new THREE.PerspectiveCamera(settings.fov, 1, .04, 600);
     this.camera.rotation.order = 'YXZ';
-    this.sun = new THREE.DirectionalLight(0xffe2ba, 2.9);
+    this.sun = new THREE.DirectionalLight(0xffdcae, 3.6);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0006; this.sun.shadow.normalBias = .04;
     this.scene.add(this.camera, this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe4ee, 0x6d685e, 1.7));
+    U.uSunDir.value.set(-.7, 1.1, .5).normalize(); this.sky = makeSky(U.uSunDir.value); this.motes = motes(); this.scene.add(this.sky, this.motes);
     this.map = null; this.octree = null; this.bounds = new THREE.Box3();
     this.loader = new GLTFLoader();
     this.loader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/'));
@@ -30,9 +35,18 @@ export class World {
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
-    const q = { low: .7, mid: 1, high: Math.min(devicePixelRatio, 1.75) }[settings.quality];
+    const q = { low: .7, mid: 1, high: Math.min(devicePixelRatio, 1.75) }[settings.quality] * (this.sharp ?? 1);
     this.renderer.setPixelRatio(q); this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+  }
+  // Keeps the game smooth on slow computers: when frames come late the picture is drawn a little less sharp, and sharp again when there is time.
+  adapt(ms) {
+    if (ms > 250) return; const a = this.pace ??= { n: 0, sum: 0, hold: 0, wait: 8, last: 0, drops: 0 }; a.n++; a.sum += ms; if (a.n < 45) return; const mean = a.sum / a.n, now = performance.now() / 1000; a.n = a.sum = 0; this.sharp ??= 1; let to = this.sharp;
+    if (mean > 19.5 && now > a.hold) {
+      if (a.drops >= 2 && mean > a.first * .93) { to = 1; a.drops = 0; a.hold = now + 60; } // the picture is not what slows it down (a 30 Hz screen, a busy processor)
+      else if (to > .6) { if (!a.drops) a.first = mean; a.drops++; to = Math.max(.6, to - (mean > 26 ? .16 : .08)); if (now - a.up < 6) a.wait = Math.min(120, a.wait * 2); a.last = now; }
+    } else if (mean < 17.6) { a.drops = 0; if (to < 1 && now - a.last > a.wait) { to = Math.min(1, to + .08); a.up = a.last = now; } }
+    if (to !== this.sharp) { this.sharp = to; this.resize(); }
   }
   // def: { builtin:true } or { url, scale }
   async load(def) {
@@ -44,7 +58,7 @@ export class World {
     root.traverse(o => {
       const m = /^(spawn_([ab])|flag_([abc]))/i.exec(o.name);
       if (m) { const p = o.getWorldPosition(new THREE.Vector3()); if (m[2]) marks[m[2].toLowerCase()].push(p); else marks.flags[m[3].toLowerCase()] = p; }
-      if (o.isMesh) { o.castShadow = o.receiveShadow = true; tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }
+      if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (!def.builtin) for (const q of [o.material].flat()) if (!q.isMeshBasicMaterial) lit(q, 'scene'); tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }
     });
     const bounds = new THREE.Box3().setFromObject(root);
     if (!tris || bounds.isEmpty()) throw new Error('לא נמצאה גאומטריה בקובץ');
@@ -54,11 +68,11 @@ export class World {
     root.traverse(o => { o.matrixAutoUpdate = false; });
     this.map = root; this.octree = octree; this.bounds = bounds; this.scene.add(root);
     const size = bounds.getSize(new THREE.Vector3()), c = bounds.getCenter(new THREE.Vector3()), r = Math.hypot(size.x, size.z) / 2;
-    this.scene.fog = new THREE.Fog(SKY, r * .9, r * 4 + 40);
+    this.scene.fog = new THREE.Fog(HAZE, 6, r * 4.5 + 40);
     this.camera.far = r * 5 + 100; this.camera.updateProjectionMatrix();
     this.sun.position.set(c.x - r * .7, bounds.max.y + r * 1.1, c.z + r * .5); this.sun.target.position.copy(c);
     const s = this.sun.shadow.camera; s.left = s.bottom = -r * 1.1; s.right = s.top = r * 1.1; s.near = 1; s.far = r * 4 + size.y * 2; s.updateProjectionMatrix();
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true; bakeAir(this.renderer, root, bounds);
     this.nav = new Nav(this); this.findSpots(marks); this.shootMinimap();
     this.info = { tris: Math.round(tris), size: size.toArray().map(n => +n.toFixed(1)), marked: marks.a.length > 0 && marks.b.length > 0 };
     return this.info;
@@ -96,10 +110,10 @@ export class World {
     const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, .1, max.y - min.y + 10);
     cam.position.set((min.x + max.x) / 2, y, (min.z + max.z) / 2); cam.up.set(0, 0, -1); cam.lookAt(cam.position.x, 0, cam.position.z);
     const cv = document.createElement('canvas'); cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k);
-    const fog = this.scene.fog; this.scene.fog = null;
+    const fog = this.scene.fog; this.scene.fog = null; this.sky.visible = this.motes.visible = false;
     this.renderer.setPixelRatio(1); this.renderer.setSize(cv.width, cv.height, false); this.renderer.render(this.scene, cam);
     cv.getContext('2d').drawImage(this.canvas, 0, 0, cv.width, cv.height);
-    this.scene.fog = fog; this.resize();
+    this.scene.fog = fog; this.sky.visible = this.motes.visible = true; this.resize();
     this.minimap = { image: cv, minX: min.x, minZ: min.z, scale: k };
   }
   flyover(t) {
@@ -107,5 +121,16 @@ export class World {
     this.camera.position.set(c.x + Math.cos(a) * r, this.bounds.min.y + r * .55 + 2, c.z + Math.sin(a) * r);
     this.camera.lookAt(c.x, this.bounds.min.y, c.z);
   }
-  render() { this.renderer.render(this.scene, this.camera); }
+  render() {
+    // Moving shadows: every second frame, and on the lowest quality only those of the map
+    this.frame = (this.frame ?? 0) + 1; if (settings.quality !== 'low' && this.frame % (settings.quality === 'high' ? 1 : 2) === 0) this.renderer.shadowMap.needsUpdate = true;
+    this.motes.material.uniforms.t.value = performance.now() / 1000; this.renderer.render(this.scene, this.camera); }
+}
+// Dust in the air around the camera, moved by the shader alone
+function motes(n = 160) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, () => Math.random() * 14), 3));
+  const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } },
+    vertexShader: 'uniform float t; varying float a; void main() { vec3 p = position + vec3(t * .22, sin(t * .3 + position.x) * .25 - t * .03, t * .1); p = mod(p - cameraPosition, 14.) - 7.; vec4 v = viewMatrix * vec4(cameraPosition + p, 1.); float d = -v.z; a = smoothstep(7., 4., length(p)) * smoothstep(.4, 1.4, d) * .3; gl_Position = projectionMatrix * v; gl_PointSize = clamp(9. / max(d, .1), 1., 5.); }',
+    fragmentShader: 'varying float a; void main() { float r = length(gl_PointCoord - .5); gl_FragColor = vec4(1., .95, .84, a * smoothstep(.5, .1, r)); }' }));
+  m.frustumCulled = false; m.renderOrder = 10; return m;
 }

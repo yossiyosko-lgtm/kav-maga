@@ -55,7 +55,7 @@ function applySettings() {
 }
 screens.init({ start: () => start(), resume, quit, goOnline, toLobby, room, startOnline: online.start, setOpt: online.setOpt, loadMap, maps: () => maps, mapName: () => current.name });
 
-let prev = performance.now();
+let prev = performance.now(), drawn = prev;
 function step(now, draw = true) {
   let left = Math.max(0, Math.min(match?.net ? .4 : .05, (now - prev) / 1000)); prev = now;
   if (match) { do { const dt = Math.min(.05, left); left -= dt; if (!paused || match.net) match.update(dt, input); } while (left > .001 && match); taps.clear(); // an online match never waits for a menu or a slow frame
@@ -63,16 +63,16 @@ function step(now, draw = true) {
     if (match && match.phase !== 'ended') { const s = match.snapshot; if (!paused || match.net) announcer.update(s); hud.render(s, world, keys.has('Tab')); } }
   else if (document.body.dataset.screen === 'loadout') return; // that screen covers the map with its own fixed background
   else world.flyover(now / 1000);
-  if (draw) world.render();
+  if (draw) { if (match && !paused) world.adapt(now - drawn); drawn = now; world.render(); }
 }
 // Browsers stop drawing a tab in the background. The others still need this player (above all when he is the host), so a worker keeps the time.
 const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
-beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && match.phase !== 'ended' && performance.now() - prev > 180) step(performance.now(), false); online.tick(); };
+beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && match.phase !== 'ended' && performance.now() - prev > 45) step(performance.now(), false); online.tick(); };
 try {
   world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds'].includes(e.key)) applySettings(); });
   on('choose', e => match?.choose(e.id));
   try { maps = [BUILTIN, ...await (await fetch('maps/maps.json')).json()]; } catch (e) { console.warn('maps.json', e); }
-  ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(world.renderer); weaponThumbs(Object.keys(WEAPONS));
+  ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(e => { if (e.loaded) ltext.textContent = `טוען את הלוחמים… ${(e.loaded / 1048576).toFixed(1)} מגה`; }); weaponThumbs(Object.keys(WEAPONS));
   const wanted = maps.find(m => m.id === settings.map) ?? BUILTIN;
   try { await loadMap(wanted); } catch (e) { console.error(e); await loadMap(BUILTIN); }
   screens.menu(); world.renderer.setAnimationLoop(t => step(t));

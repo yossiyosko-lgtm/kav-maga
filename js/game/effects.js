@@ -1,5 +1,6 @@
 // Pooled shot effects: moving tracers, wall dust, sparks, bullet holes and hit puffs. Nothing is allocated per shot.
 import * as THREE from 'three';
+import { U } from './light.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Z = V(0, 0, 1), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 function soft(hard) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(hard, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
 const puffTex = soft(.25), holeTex = soft(.45);
@@ -16,7 +17,7 @@ export class Effects {
   tracer(a, b, slow) { const d = b.clone().sub(a), len = d.length(); if (len < .5) return; this.trs[this.ti] = { a: a.clone(), d: d.divideScalar(len), len, at: 0, speed: slow ? 110 : 260 }; this.ti = (this.ti + 1) % 48; }
   puff(pos, vel, size, grow, life, color, g = 0) { this.ps[this.pi] = { pos: pos.clone(), vel, size, grow, life, t: life, g }; this.puffs.setColorAt(this.pi, new THREE.Color(color)); this.puffs.instanceColor.needsUpdate = true; this.pi = (this.pi + 1) % 160; }
   casing(pos, vel, floor, color, size) { this.cs[this.ci] = { pos, vel, floor, size, t: 1.6, a: Math.random() * 6, spin: 14 + Math.random() * 16, axis: V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize() }; this.cases.setColorAt(this.ci, new THREE.Color(color)); this.cases.instanceColor.needsUpdate = true; this.ci = (this.ci + 1) % 26; }
-  flash(p) { this.puff(p, V(), .3, 2, .045, 0xffd48a); }
+  flash(p) { U.uFlash.value.set(p.x, p.y, p.z, 5); this.puff(p, V(), .3, 2, .045, 0xffd48a); }
   impact(p, n, dir, detailed) {
     this.m.compose(p.clone().addScaledVector(n, .006), this.q.setFromUnitVectors(Z, n), V(1, 1, 1)); this.holes.setMatrixAt(this.hi, this.m); this.holes.instanceMatrix.needsUpdate = true; this.hi = (this.hi + 1) % 90;
     if (!detailed) return; const out = dir.clone().reflect(n);
@@ -25,7 +26,7 @@ export class Effects {
   }
   body(p, dir) { for (let i = 0; i < 4; i++) this.puff(p, dir.clone().multiplyScalar(-.8 + Math.random() * 1.6).add(V(Math.random() - .5, Math.random() * .7, Math.random() - .5)), .05, .8, .22 + Math.random() * .14, i ? 0x6e1f17 : 0xa89a80, 2); }
   update(dt, cam) {
-    const mid = V(), s = V(); let dirty = false;
+    const mid = V(), s = V(); let dirty = false; U.uFlash.value.w *= Math.exp(-26 * dt); if (U.uFlash.value.w < .01) U.uFlash.value.w = 0;
     this.trs.forEach((t, i) => { if (!t) return; dirty = true; t.at += t.speed * dt; const tail = Math.max(0, t.at - 5), head = Math.min(t.len, t.at); if (tail >= t.len) { this.trs[i] = null; this.tr.setMatrixAt(i, hidden); return; } mid.copy(t.a).addScaledVector(t.d, (tail + head) / 2); const w = .007 + mid.distanceTo(cam.position) * .0007; this.tr.setMatrixAt(i, this.m.compose(mid, this.q.setFromUnitVectors(Z, t.d), s.set(w, w, head - tail))); });
     if (dirty) this.tr.instanceMatrix.needsUpdate = true; dirty = false;
     this.cs.forEach((c, i) => { if (!c) return; dirty = true; c.t -= dt; if (c.t <= 0) { this.cs[i] = null; this.cases.setMatrixAt(i, hidden); return; } c.vel.y -= 9.8 * dt; c.pos.addScaledVector(c.vel, dt); c.a += c.spin * dt; if (c.pos.y < c.floor) { c.pos.y = c.floor; c.vel.y *= -.35; c.vel.x *= .5; c.vel.z *= .5; c.spin *= .5; } this.cases.setMatrixAt(i, this.m.compose(c.pos, this.q.setFromAxisAngle(c.axis, c.a), s.setScalar(c.size))); });

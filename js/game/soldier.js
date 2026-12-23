@@ -3,27 +3,34 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { gunMaterial } from './models.js';
+import { lit } from './light.js';
 import { rest, reloadPose, movePart } from './weaponanim.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const { clamp, lerp, smoothstep } = THREE.MathUtils, X = V(1), Y = V(0, 1), TAU = Math.PI * 2;
 const euler = (x, y = 0, z = 0) => Q().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
-const sphere = new THREE.Sphere(V(), 1.5); let template, REST = {}, LEN = {}, HAND = {}, blob;
+const sphere = new THREE.Sphere(V(), 1.5); let template, maps = {}, REST = {}, LEN = {}, HAND = {}, blob;
 
-export async function loadSoldier(renderer) {
-  const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb'); template = gltf.scene;
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose();
-  template.updateMatrixWorld(true); gunMaterial.envMap = env; gunMaterial.needsUpdate = true;
-  template.traverse(o => { if (o.isBone) REST[o.name] = o.getWorldPosition(V()); if (o.isMesh) { o.frustumCulled = false; o.material.envMap = env; o.material.envMapIntensity = .35; } });
+// Cheap lit materials, shared by everybody who has the same colours. All people use the same pictures: a different tone costs no download.
+const made = new Map(), BRIGHT = { skin: 1.75, cloth: 1.35, gear: 1.35 };
+function material(name, tint = 0xffffff) {
+  const key = name + tint; if (made.has(key)) return made.get(key); const { map, normalMap } = maps[name], m = new THREE.MeshPhongMaterial({ map, normalMap, color: new THREE.Color(tint).multiplyScalar(BRIGHT[name] ?? 1), vertexColors: name === 'gear' || name === 'team', specular: name === 'eyes' ? 0x888888 : name === 'skin' ? 0x1c1a19 : 0x0b0b0b, shininess: name === 'eyes' ? 220 : name === 'skin' ? 22 : 6, side: name === 'gear' || name === 'team' ? THREE.DoubleSide : THREE.FrontSide });
+   lit(m, 'body', { gloss: { skin: .28, eyes: .95, cloth: .04 }[name], skin: name === 'skin', cloth: name === 'cloth', vertexGloss: m.vertexColors }); made.set(key, m); return m;
+}
+// The file stores positions as small whole numbers, for a short download. Graphics drivers on Windows are slow with that format, so it becomes plain numbers here.
+function unpack(g) { for (const n of ['position', 'normal']) { const a = g.attributes[n], f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(n, new THREE.BufferAttribute(f, 3)); } }
+const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // seen only by the sun: a light copy of the body that throws the shadow
+const TONES = [0xffffff, 0xf6e9e0, 0xe2cabb, 0xc4a694, 0x93705d, 0xf0ddd0], DRESS = { a: [0xffffff, 0xf3efe4, 0xe6ead9], b: [0x8f9aa6, 0x86909a, 0x99a0a3] };
+export async function loadSoldier(progress) {
+  const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb', progress); template = gltf.scene; template.updateMatrixWorld(true);
+  template.traverse(o => { if (o.isBone) REST[o.name] = o.getWorldPosition(V()); if (o.isMesh) { const n = o.material.name; unpack(o.geometry); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
   for (const s of 'LR') {
     LEN['arm' + s] = [REST['uarm' + s].distanceTo(REST['larm' + s]), REST['larm' + s].distanceTo(REST['hand' + s])];
     LEN['leg' + s] = [REST['uleg' + s].distanceTo(REST['lleg' + s]), REST['lleg' + s].distanceTo(REST['foot' + s])];
     const h = REST['hand' + s], a = REST['fing1' + s].clone().sub(h).normalize(), t = REST['index1' + s].clone().sub(REST['fing1' + s]); t.addScaledVector(a, -t.dot(a)).normalize();
     const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a, t, n, inv: basis(a, t).invert() };
   }
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 }
 function basis(a, t) { const m = new THREE.Matrix4(), z = V().crossVectors(a, t); return Q().setFromRotationMatrix(m.makeBasis(a, t, z)); }
@@ -38,8 +45,8 @@ class Rig {
   constructor(meshes) {
     this.group = new THREE.Group(); this.model = clone(template); this.model.rotation.y = Math.PI; this.group.add(this.model); this.b = {}; this.P = {}; this.R = {}; this.mesh = { near: [], far: [] };
     this.model.traverse(o => { if (o.isBone) { this.b[o.name] = o; this.R[o.name] = Q(); this.P[o.name] = REST[o.name].clone(); } });
-    const drop = []; this.model.traverse(o => { if (!o.isMesh) return; const far = o.name.startsWith('mesh_lod'), k = o.name.replace('mesh_', '').replace('lod_', ''); if (meshes && (far || !meshes.includes(k))) return drop.push(o); this.mesh[far ? 'far' : 'near'].push(o); }); drop.forEach(o => o.removeFromParent());
-    const parts = [...this.mesh.near, ...this.mesh.far]; for (const o of parts) if (o.skeleton !== parts[0].skeleton) o.bind(parts[0].skeleton, o.bindMatrix); // one skeleton upload per character
+    const drop = []; this.model.traverse(o => { if (!o.isMesh) return; if (o.name === 'mesh_shadow' && !meshes) { this.caster = o; o.visible = false; return; } const far = o.name.startsWith('mesh_lod'), k = o.name.replace('mesh_', '').replace('lod_', ''); if (meshes && (far || !meshes.includes(k))) return drop.push(o); this.mesh[far ? 'far' : 'near'].push(o); }); drop.forEach(o => o.removeFromParent());
+    const parts = [...this.mesh.near, ...this.mesh.far, ...(this.caster ? [this.caster] : [])]; for (const o of parts) if (o.skeleton !== parts[0].skeleton) o.bind(parts[0].skeleton, o.bindMatrix); // one skeleton upload per character
   }
   // World (model-space) rotation of a bone; position follows from its parent.
   set(n, q) { this.R[n].copy(q); const p = this.b[n].parent; if (p?.isBone) this.P[n].copy(REST[n]).sub(REST[p.name]).applyQuaternion(this.R[p.name]).add(this.P[p.name]); return this; }
@@ -57,15 +64,17 @@ class Rig {
 }
 
 export class Soldier extends Rig {
-  constructor(color, weapon) {
-    super(); this.weapon = weapon; this.model.add(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = 0; this.flinch = V(); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
-    const mats = {}; for (const o of [...this.mesh.near, ...this.mesh.far]) if (o.material.name === 'team') o.material = (mats.t ??= Object.assign(o.material.clone(), { envMap: o.material.envMap })), o.material.color.set(color), o.material.emissive.set(color), o.material.emissiveIntensity = .35;
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
+  // look: { team, seed }. The seed decides the face, so every player sees the same person without sending anything.
+  constructor(color, weapon, look = {}) {
+    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = 0; this.flinch = V(); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
+    const h = Math.imul((look.seed ?? 0) + 11, 2654435761) >>> 0, any = (n, k) => (h >>> k) % n, kit = any(4, 5), dress = DRESS[look.team] ?? DRESS.a, cloth = dress[any(3, 9)], wear = { wrap: kit === 1 || kit === 2, glasses: kit === 2 || kit === 3 }; // bare face, face wrap, both, glasses
+    for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
   }
-  detail(dist) { const far = dist > 9; for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
+  detail(dist) { const far = dist > 7.5; for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
   // Skip drawing when outside the camera's view.
   cull(frustum, root) { sphere.center.copy(this.rag ? this.rag.p.hips.x : this.group.position); if (!this.rag) sphere.center.y += .95; const seen = frustum.intersectsSphere(sphere); if (seen !== !!this.group.parent) seen ? root.add(this.group) : this.group.removeFromParent(); this.seen = seen; }
-  take(weapon) { this.weapon.removeFromParent(); this.weapon = weapon; this.model.add(weapon); }
+  take(weapon) { this.weapon?.removeFromParent(); this.weapon = weapon; if (weapon.userData.parts) weapon.userData.parts.body.castShadow = true; this.model.add(weapon); }
   shot() { this.kick = 1; }
   hit(dir, power) { this.flinch.addScaledVector(dir.clone().applyAxisAngle(Y, -this.group.rotation.y + Math.PI), power); }
   // s: { feet, yaw, pitch, vel, ground, crouch, slide, engaged, sprint, reload }
@@ -81,9 +90,10 @@ export class Soldier extends Rig {
     const cycle = lerp(1.15, 2.9, run) * (1 - this.cr * .25), stance = lerp(.62, .4, run); const before = Math.floor(this.phase * 2); this.phase += v * dt / cycle; if (Math.floor(this.phase * 2) !== before && mv > .5 && s.ground) this.steps++;
     const dx = v > .01 ? this.vs / v : 0, dz = v > .01 ? this.vf / v : 1, back = this.vf < -.3 ? -1 : 1, hipYaw = mv * clamp(Math.atan2(dx * back, Math.abs(dz) + .15), -.8, .8) * (1 - this.sl), breath = Math.sin(this.t * 1.7) * .012;
     const bob = Math.cos(this.phase * TAU * 2) * lerp(.012, .035, run) * mv, y = REST.hips.y - .035 - mv * lerp(.02, .06, run) - this.cr * .36 - this.sl * .22 + bob + this.air * .04;
-    this.P.hips.set(Math.sin(this.phase * TAU) * .018 * mv, y, -this.cr * .06 - this.sl * .1);
+    const idle = (1 - mv) * (1 - this.sl), lookout = idle * (1 - clamp(this.ready, 0, 1)), shift = Math.sin(this.t * .43) * .022 * idle, glance = lookout * (Math.sin(this.t * .61) * .35 + Math.sin(this.t * 1.37 + 2) * .16);
+    this.P.hips.set(Math.sin(this.phase * TAU) * .018 * mv + shift, y - Math.abs(shift) * .25, -this.cr * .06 - this.sl * .1);
     const lean = (run * .16 * dz + this.cr * .22) * (1 - this.sl) - this.sl * .5, fx = this.flinch.x, fz = this.flinch.z;
-    this.set('hips', euler(lean * .5 + fz * .15, hipYaw + Math.sin(this.phase * TAU) * .09 * mv, Math.sin(this.phase * TAU) * .035 * mv));
+    this.set('hips', euler(lean * .5 + fz * .15, hipYaw + Math.sin(this.phase * TAU) * .09 * mv, Math.sin(this.phase * TAU) * .035 * mv - shift * 1.4));
     for (const [side, off] of [['L', 0], ['R', .5]]) {
       const sg = side === 'L' ? 1 : -1, p = (this.phase + off) % 1, st = p < stance, reach = cycle * stance; let k, lift = 0, tilt = 0;
       if (st) { k = .5 - p / stance; tilt = smoothstep(-k, .2, .5) * .7 * mv - smoothstep(k, .32, .5) * .3 * mv; } else { const u = (p - stance) / (1 - stance), e = u * u * (3 - 2 * u); k = -.5 + e; lift = Math.sin(Math.PI * Math.min(1, u * 1.12)) ** 1.2 * lerp(.07, .24, run) * (u > .89 ? 0 : 1); tilt = lerp(.8, -.3, e); }
@@ -98,7 +108,7 @@ export class Soldier extends Rig {
     // Upper body: stays on the aim direction whatever the legs do
     const pitch = s.pitch * .85, blade = -.34 * (.5 + .5 * Math.max(0, this.ready)), sway = Math.sin(this.phase * TAU) * .10 * mv * run;
     const up = (k, extra = 0) => euler(lean * (.5 + k * .4) - pitch * k * .75 + breath + fz * k * .5 - this.kick * .03 * k + extra, lerp(hipYaw, blade - sway, k), -fx * k * .4 + this.sl * .1);
-    this.set('spine', up(.25)); this.set('spine1', up(.55)); this.set('chest', up(1)); this.set('neck', euler(-pitch * .6 + lean * .4, blade * .4, fx * .1)); this.set('head', euler(-pitch * .9 + .06 + .1 * Math.max(0, this.ready) - fz * .2, -.05, .17 * Math.max(0, this.ready)));
+    this.set('spine', up(.25)); this.set('spine1', up(.55)); this.set('chest', up(1)); this.set('neck', euler(-pitch * .6 + lean * .4, blade * .4, fx * .1)); this.set('head', euler(-pitch * .9 + .06 + .1 * Math.max(0, this.ready) - fz * .2, -.05 + glance, .17 * Math.max(0, this.ready) - shift));
     this.set('clavL', this.R.chest); this.set('clavR', this.R.chest);
     const w = this.weapon.userData, r = this.ready, down = clamp(1 - Math.abs(r) * (r > 0 ? 1 : 0), 0, 1);
     const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready), .115).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);

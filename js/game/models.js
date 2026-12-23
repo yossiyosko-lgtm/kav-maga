@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { settings } from '../core/settings.js';
+import { lit } from './light.js';
 import { picks } from '../core/attachments.js';
 
 // colour, metalness, roughness
@@ -21,7 +22,17 @@ function paint() {
   };
   return m;
 }
-export const gunMaterial = paint(); // soldier.js sets its environment map
+// The same surface for the game itself, without an environment map (light.js works out a cheap reflection of the sky)
+function paintFast() {
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true }); m.onBeforeCompile = s => {
+    s.vertexShader = 'attribute vec2 surf; varying vec2 vSurf; varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vAt = position;');
+    s.fragmentShader = `varying vec2 vSurf; varying vec3 vAt;
+      float h3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1)), f.x), f.y), f.z); }\n` + s.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat grain = n3(vAt * vec3(90., 90., 34.) + 40.), metal = vSurf.x, rough = clamp(vSurf.y + (grain - .5) * .22, .05, 1.); diffuseColor.rgb *= .84 + .32 * grain;');
+  }; return lit(m, 'gun');
+}
+export const gunMaterial = paintFast();
 const lensMaterial = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: .09, depthWrite: false, side: THREE.DoubleSide });
 
 class Kit {

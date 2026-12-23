@@ -1,4 +1,4 @@
-// English match announcer. Listens to bus events and match.snapshot, and plays assets/voice/announcer.wav one line at a time.
+// English match announcer. Listens to bus events and match.snapshot, and plays assets/voice/announcer.mp3 one line at a time.
 // Lines are built by art/build_voice.py.
 import { on } from './bus.js';
 import { settings } from './settings.js';
@@ -7,7 +7,7 @@ import { context } from './audio.js';
 let voice = null, clips = {}, loading, queue = [], source = null, last = null, s = {};
 export function load() { // needs the audio context, so call it after the first click
   const ctx = context(); if (!ctx) return; loading ??= (async () => {
-    try { const get = async f => { const r = await fetch('assets/voice/announcer.' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); return r; }; const index = await (await get('json')).json(); voice = await ctx.decodeAudioData(await (await get('wav')).arrayBuffer()); clips = index; next(); }
+    try { const get = async f => { const r = await fetch('assets/voice/announcer.' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); return r; }; const index = await (await get('json')).json(); voice = await ctx.decodeAudioData(await (await get('mp3')).arrayBuffer()); clips = index; next(); }
     catch (e) { console.warn('announcer', e); loading = null; } // try again next match
   })();
 }
@@ -17,7 +17,7 @@ export const log = []; // the last lines spoken
 function next() {
   const ctx = context(); if (source || !ctx || ctx.state !== 'running') return; const now = performance.now(); queue = queue.filter(q => q.until > now); const i = queue.findIndex(q => clips[q.name]); if (i < 0) return;
   const [{ name }] = queue.splice(i, 1), g = ctx.createGain(); g.gain.value = settings.voice; source = ctx.createBufferSource(); source.buffer = voice; source.connect(g).connect(ctx.destination); log.push(name); if (log.length > 40) log.shift();
-  source.onended = () => { source = null; setTimeout(next, 180); }; source.start(0, ...clips[name]);
+  source.onended = () => { source = null; setTimeout(next, 180); }; source.start(0, clips[name][0], clips[name][1] + .07); // mp3 decoders shift the sound by up to 50 ms; there is 100 ms of silence between lines
 }
 export function stop() { queue = []; if (source) { source.onended = null; try { source.stop(); } catch { /* already over */ } source = null; } }
 export function begin() { stop(); load(); s = { said: new Set(), leader: null, leadAt: -99, kills: 0, killAt: -99, owned: null }; last = null; say('ready', 2, 3); }

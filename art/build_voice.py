@@ -1,6 +1,6 @@
 """Match announcer. ElevenLabs takes (voice "Brad - Deep Cinematic Narrator", eleven_v4) in art/voice/*.mp3 are cut into lines
 and given an even level and a short hall. Needs numpy and ffmpeg. Run: python art/build_voice.py"""
-import json, os, subprocess, sys, wave
+import json, os, subprocess, sys, tempfile, wave
 import numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); out = os.path.join(here, '..', 'assets', 'voice'); os.makedirs(out, exist_ok=True)
 # Lines in the order spoken in each script, and where each one starts and ends in each take (seconds)
@@ -40,6 +40,8 @@ if __name__ == '__main__':
     for n, lines in SCRIPTS.items():
         for k in lines:
             y = (master(raw(TAKE.get(k, n + 'a'), k)) * 32767).astype(np.int16); index[k] = [round(at / OUT, 4), round(len(y) / OUT, 4)]; y = np.concatenate([y, np.zeros(OUT // 10, np.int16)]); parts.append(y); at += len(y)
-    # One file for all lines, plus where each line starts and how long it is
-    with wave.open(os.path.join(out, 'announcer.wav'), 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(OUT); w.writeframes(np.concatenate(parts).tobytes())
+    # One file for all lines, plus where each line starts and how long it is. The game loads the mp3: an eighth of the size.
+    tmp = os.path.join(tempfile.gettempdir(), 'announcer.wav')
+    with wave.open(tmp, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(OUT); w.writeframes(np.concatenate(parts).tobytes())
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-c:a', 'libmp3lame', '-b:a', '48k', '-ac', '1', os.path.join(out, 'announcer.mp3')], check=True)
     json.dump(index, open(os.path.join(out, 'announcer.json'), 'w')); print(len(index), 'lines', at * 2 // 1024, 'KB')

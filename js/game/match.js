@@ -106,7 +106,7 @@ export class Match {
   add(id, name, team, bot, mine = false, n = ++this.count) {
     const p = { n, id, name, remote: !bot && !mine, src: {}, buf: [], life: 0, low: 0, slot: 0, pitch: 0, respawn: 0, guns: [], team, bot, kills: 0, deaths: 0, score: 0, vel: V(), hp: 100, armor: 0, yaw: 0, alive: false, cap: this.world.capsule(this.world.spawns[team][0]), seenUntil: 0, hurtAt: -9, shield: 0 };
     if (mine) { this.me = p; this.prepareMe(); }
-    else { const id = pick(['shaham', 'shaham', 'tzira']); p.guns = [this.gun([id])]; p.body = new Soldier(team === this.team ? 0x2f8fe0 : 0xe0341c, weaponModel(id, null, true)); p.body.group.visible = false; this.root.add(p.body.group); }
+    else { const id = pick(['shaham', 'shaham', 'tzira']); p.guns = [this.gun([id])]; p.body = new Soldier(team === this.team ? 0x2f8fe0 : 0xe0341c, weaponModel(id, null, true), { team: p.team, seed: p.n }); p.body.group.visible = false; this.root.add(p.body.group); }
     this.players.push(p); return p;
   }
   eye(p) { return p.cap.end.clone().add(V(0, .17 - (p.low || 0) * .55 - (p.stepUp || 0), 0)); }

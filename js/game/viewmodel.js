@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Arms } from './soldier.js';
 import { weaponModel } from './models.js';
+import { U } from './light.js';
 import { rest, reloadPose, shellPose, pump, turnBolt, movePart, ease } from './weaponanim.js';
 const { clamp, lerp } = THREE.MathUtils, S = .78, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 export const SWAP = .44; const LIFT = .28; // seconds: whole change of weapon, and its second half
@@ -44,7 +45,7 @@ export class ViewModel {
     this.root.rotation.set(k * lerp(.075, .008, ads) + t * .2 - dn * .95 - r * .3 + this.air * .008 * free + this.kick * .035 + a1 * .15 + a2 * .1, this.swayX * 1.2 + r * (.62 + Math.sin(ph) * .06) + t * .2 + a1 * .75 - a2 * .3, -t * (w.shell ? .7 : .42) + r * .15 - this.swayX * 1.5 - this.strafe * .035 * free + low * .13 + this.sl * .3 * free + dn * .25 - a1 * .5 + a2 * .75);
     const vis = !(w.optic && ads > .9); this.root.visible = this.arms.group.visible = vis;
     if (vis) { movePart(this.gun, p); this.arms.update(this.root, this.gun, p); }
-    const lit = now - m.lastShot < .035 && m.lastShot > 0 && !this.next; this.flash.visible = lit; if (lit) { this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar((w.quiet ? .3 : w.pellets > 1 || w.dmg > 60 ? 1.5 : .8) + Math.random() * .35); }
+    const lit = now - m.lastShot < .035 && m.lastShot > 0 && !this.next; this.flash.visible = lit; if (lit) { const at = this.muzzle(); U.uFlash.value.set(at.x, at.y, at.z, w.quiet ? 1 : 6); this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar((w.quiet ? .3 : w.pellets > 1 || w.dmg > 60 ? 1.5 : .8) + Math.random() * .35); }
     if (d.dot) { this.root.updateMatrix(); const c = new THREE.Vector3(0, d.line, d.dot.z).applyMatrix4(this.root.matrix), hx = d.dot.w * S * .9, hy = d.dot.h * S * .9; this.dot.position.set(0, 0, c.z); this.dot.scale.setScalar(Math.abs(c.z) / .37); this.dot.visible = vis && Math.abs(c.x) < hx && Math.abs(c.y) < hy; } else this.dot.visible = false; // the dot stays on the aim point, seen only through the glass
   }
   dispose() { this.camera.remove(this.root, this.arms.group, this.dot); }
