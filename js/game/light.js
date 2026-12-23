@@ -1,47 +1,48 @@
 // Daylight for the whole game: the sky, the light that reaches each place, and the material patch that uses both.
 // "Air" is a small 3D picture made once per map: how much open sky each point sees. It makes rooms, corners and ledges
 // darker, for the map and for everybody who walks there, at the price of one texture read per pixel. No environment maps: they cost too much on weak GPUs.
+// Sun shadows are two pictures: a large sharp one of the map, made once, and a small one that follows the player and holds only the people.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-// Sun shadows with four reads instead of three.js's seventeen: a clean soft edge one texel wide, and much faster on weak GPUs
-{ const C = THREE.ShaderChunk, a = C.shadowmap_pars_fragment.indexOf('#if defined( SHADOWMAP_TYPE_PCF )'), b = C.shadowmap_pars_fragment.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )');
-  if (a > 0 && b > a) C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.slice(0, a) + `#if defined( SHADOWMAP_TYPE_PCF )
-    vec2 sp = shadowCoord.xy * shadowMapSize - .5, sf = fract(sp), st = 1. / shadowMapSize, sb = (floor(sp) + .5) * st; sf = smoothstep(0., 1., sf);
-    shadow = mix(mix(texture2DCompare(shadowMap, sb, shadowCoord.z), texture2DCompare(shadowMap, sb + vec2(st.x, 0.), shadowCoord.z), sf.x), mix(texture2DCompare(shadowMap, sb + vec2(0., st.y), shadowCoord.z), texture2DCompare(shadowMap, sb + st, shadowCoord.z), sf.x), sf.y);
-  ` + C.shadowmap_pars_fragment.slice(b); }
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const HAZE = new THREE.Color(0xb9bdb8);
 const one = new THREE.Data3DTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1); one.needsUpdate = true;
-export const U = { uAir: { value: one }, uAirMin: { value: V() }, uAirSize: { value: V(1, 1, 1) }, uCell: { value: .5 }, uSunDir: { value: V(-.5, .7, .4).normalize() }, uFlash: { value: new THREE.Vector4() }, uGrime: { value: null } };
+const none = new THREE.DepthTexture(1, 1); none.compareFunction = THREE.AlwaysCompare; none.needsUpdate = true; // no shadow anywhere
+export const U = { uAir: { value: one }, uAirMin: { value: V() }, uAirSize: { value: V(1, 1, 1) }, uCell: { value: .5 }, uSunDir: { value: V(-.5, .7, .4).normalize() }, uSunColor: { value: new THREE.Color(0xffdcae).multiplyScalar(3.6) }, uFlash: { value: new THREE.Vector4() }, uGrime: { value: null },
+  uShadow: { value: none }, uShadowAt: { value: new THREE.Matrix4().set(0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, 1) }, uShadowSize: { value: new THREE.Vector2(1, 1) }, uMoving: { value: none }, uMovingAt: { value: new THREE.Matrix4() }, uMovingOn: { value: 0 } };
 
-const HEAD = /* glsl */`
+export const SKY = /* glsl */`
 uniform highp sampler3D uAir; uniform vec3 uAirMin, uAirSize, uSunDir; uniform float uCell; uniform vec4 uFlash;
 vec3 skyLight(vec3 n) { float u = n.y * .5 + .5; return mix(vec3(.50, .45, .38), vec3(.80, .98, 1.22), u * u) + vec3(.34, .27, .18) * max(0., dot(n, uSunDir) * .5 + .5) * (1. - u * .5); }
 vec3 skySeen(vec3 d) { float h = d.y; vec3 c = mix(vec3(.62, .63, .60), vec3(.30, .44, .62), smoothstep(0., .7, h)); c = mix(c, vec3(.20, .18, .15), smoothstep(.05, -.12, h)); return c + vec3(1., .85, .6) * pow(max(0., dot(d, uSunDir)), 24.) * .8; }
+float airAt(vec3 p, vec3 n, float low) { float a = texture(uAir, (p + n * uCell * .9 - uAirMin) / uAirSize).r; return mix(low, 1., a * a * (3. - 2. * a)); }
+vec3 flashAt(vec3 p, vec3 n) { if (uFlash.w <= 0.) return vec3(0.); vec3 to = uFlash.xyz - p; float q = dot(to, to); return vec3(1., .66, .32) * uFlash.w * max(.15, dot(n, to) / sqrt(q + .01)) / (1. + q * .6); }
 `;
+// Four reads that the graphics card itself blends give a soft clean edge three texels wide
+export const SUN = /* glsl */`
+uniform highp sampler2DShadow uShadow, uMoving; uniform mat4 uShadowAt, uMovingAt; uniform vec2 uShadowSize; uniform float uMovingOn; uniform vec3 uSunColor;
+float sunAt(vec3 p, vec3 n) {
+  vec3 q = (uShadowAt * vec4(p + n * .05, 1.)).xyz;
+#ifdef LITE
+  float a = texture(uShadow, q);
+#else
+  vec2 t = 1. / uShadowSize, uv = q.xy * uShadowSize, b = floor(uv + .5), s = uv + .5 - b; b = (b - .5) * t; vec2 w0 = 3. - 2. * s, w1 = 1. + 2. * s, o0 = ((2. - s) / w0 - 1.) * t, o1 = (s / w1 + 1.) * t;
+  float a = (w0.x * w0.y * texture(uShadow, vec3(b + o0, q.z)) + w1.x * w0.y * texture(uShadow, vec3(b + vec2(o1.x, o0.y), q.z)) + w0.x * w1.y * texture(uShadow, vec3(b + vec2(o0.x, o1.y), q.z)) + w1.x * w1.y * texture(uShadow, vec3(b + o1, q.z))) * .0625;
+#endif
+  if (uMovingOn > 0. && a > 0.) { vec3 m = (uMovingAt * vec4(p + n * .03 + uSunDir * .08, 1.)).xyz, d = abs(m - .5); if (max(d.x, max(d.y, d.z)) < .5) a *= texture(uMoving, m); }
+  return a;
+}
+`;
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap.*?vDirectionalShadowCoord\[ i \] \)/, 'sunAt( wAt, wN )');
 const PLACE = /* glsl */`
-WHERE
-float air = texture(uAir, (wAt + wN * uCell * .9 - uAirMin) / uAirSize).r; air = mix(AIR_LOW, 1., air * air * (3. - 2. * air));
-irradiance = skyLight(wN) * air * SKY_POWER;
-if (uFlash.w > 0.) { vec3 to = uFlash.xyz - wAt; float q = dot(to, to); irradiance += vec3(1., .66, .32) * uFlash.w * max(.15, dot(wN, to) / sqrt(q + .01)) / (1. + q * .6); }
+float air = airAt(wAt, wN, AIR_LOW); irradiance = skyLight(wN) * air + flashAt(wAt, wN);
 `;
-// kind: 'scene' (any material, light only), 'map' (Lambert: grime and large stains), 'body' (Phong: cloth, skin, gear), 'gun' (Phong with metal and roughness per vertex)
+// kind: 'scene' (any material, light only), 'body' (Phong: cloth, skin, gear), 'gun' (Phong with metal and roughness per vertex). The built-in map has its own material in surface.js.
 export function lit(m, kind, o = {}) {
   const before = m.onBeforeCompile; m.onBeforeCompile = (s, r) => {
     before?.call(m, s, r); Object.assign(s.uniforms, U); m.userData.u && Object.assign(s.uniforms, m.userData.u);
-    let f = HEAD.replace('AIR_LOW', '') + (kind === 'map' ? 'uniform sampler2D uGrime;\n' : 'uniform float uGloss;\n') + s.fragmentShader; if (kind === 'map') f = 'varying vec3 vWorld;\n' + f;
-    f = f.replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n' + PLACE.replace('WHERE', kind === 'map' ? 'vec3 wAt = vWorld;' : 'vec3 wAt = cameraPosition - vViewPosition * mat3(viewMatrix), wN = inverseTransformDirection(normal, viewMatrix);').replace('AIR_LOW', kind === 'map' ? '.42' : '.8').replace('SKY_POWER', '1.0'));
-    if (kind === 'map') {
-      s.vertexShader = 'varying vec3 vWorld;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      // large soft stains break the repeating pattern; dirt gathers at the foot of walls and runs down from their tops
-      f = f.replace('#include <map_fragment>', `#include <map_fragment>
-        { float side = 1. - step(.7, abs(vFace.y)); vec4 g1 = texture2D(uGrime, mix(vWorld.xz * .043, vec2(vWorld.x + vWorld.z, vWorld.y * .3) * .13, side));
-          diffuseColor.rgb *= mix(.74, 1.16, g1.r); float low = side * smoothstep(.75 + g1.g * .5, 0., mod(vWorld.y + 40., 40.)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.55, .50, .43), low * .75);
-          diffuseColor.rgb *= 1. - side * .30 * smoothstep(.52, .8, g1.b); }`);
-      // The map is made of boxes, so the directions of the drawing on each face are known: much cheaper than working them out at every pixel
-      const dirs = 'varying vec3 vFace, vAlong, vUpward;\n'; s.vertexShader = dirs + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = normal; vAlong = abs(normal.y) > .7 ? vec3(1., 0., 0.) : vec3(normal.z, 0., -normal.x); vUpward = cross(vFace, vAlong);'); f = dirs + f;
-      f = f.replace('#include <normal_fragment_begin>', '').replace('#include <normal_fragment_maps>', 'vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; mapN.xy *= normalScale; vec3 wN = normalize(vAlong * mapN.x + vUpward * mapN.y + vFace * mapN.z), normal = normalize(mat3(viewMatrix) * wN);');
-    } else if (kind !== 'scene') f = f.replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\n' + (kind === 'gun' ? 'material.diffuseColor = diffuseColor.rgb * (1. - metal * .8); material.specularColor = mix(vec3(.04), diffuseColor.rgb, metal); material.specularShininess = exp2(1. + (1. - rough) * 8.);' : o.vertexGloss ? 'material.specularShininess = mix(5., 160., vColor.a);' : '')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    let f = SKY + SUN + 'uniform float uGloss;\n' + s.fragmentShader; f = f.replace('#include <lights_fragment_begin>', 'vec3 wAt = cameraPosition - vViewPosition * mat3(viewMatrix), wN = inverseTransformDirection(normal, viewMatrix);\n' + LIGHTS + PLACE.replace('AIR_LOW', '.8'));
+    if (kind !== 'scene') f = f.replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\n' + (kind === 'gun' ? 'material.diffuseColor = diffuseColor.rgb * (1. - metal * .8); material.specularColor = mix(vec3(.04), diffuseColor.rgb, metal); material.specularShininess = exp2(1. + (1. - rough) * 8.);' : o.vertexGloss ? 'material.specularShininess = mix(5., 160., vColor.a);' : '')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { float gloss = uGloss; ${o.vertexGloss ? 'gloss = vColor.a;' : ''} ${kind === 'gun' ? 'gloss = 1. - rough;' : ''}
           vec3 e = normalize(vViewPosition), w = inverseTransformDirection(reflect(-e, normal), viewMatrix); float edge = pow(1. - clamp(dot(e, normal), 0., 1.), 4.);
           vec3 tint = ${kind === 'gun' ? 'mix(vec3(.04), diffuseColor.rgb, metal)' : 'vec3(.04)'}; reflectedLight.indirectSpecular += mix(skyLight(w) * .5, skySeen(w), gloss) * air * (tint * (.25 + gloss) + edge * (.03 + gloss * gloss * .75));
@@ -50,7 +51,7 @@ export function lit(m, kind, o = {}) {
     if (o.vertexGloss) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (vColor.a > .8) normal = nonPerturbedNormal; // glass is smooth');
     s.fragmentShader = f;
   };
-  if (kind === 'scene') { /* nothing of its own */ } else if (kind === 'map') { U.uGrime.value ??= grime(); } else m.userData.u = { uGloss: { value: o.gloss ?? .2 } };
+  if (kind !== 'scene') m.userData.u = { uGloss: { value: o.gloss ?? .2 } };
   m.customProgramCacheKey = () => 'lit' + kind + JSON.stringify([o.skin, o.cloth, o.vertexGloss, o.key]); return m;
 }
 
@@ -60,7 +61,7 @@ function clouds(S, f, oct, seed) {
   for (let o = 0; o < oct; o++, f *= 2, amp *= .5) { const g = Float32Array.from({ length: f * f }, rnd); sum += amp; for (let y = 0; y < S; y++) { const v = y / S * f, j = v | 0, b = (v - j) ** 2 * (3 - 2 * (v - j)), r0 = j % f * f, r1 = (j + 1) % f * f; for (let x = 0; x < S; x++) { const u = x / S * f, i = u | 0, a = (u - i) ** 2 * (3 - 2 * (u - i)), k = (i + 1) % f; out[y * S + x] += amp * ((g[r0 + i] * (1 - a) + g[r0 + k] * a) * (1 - b) + (g[r1 + i] * (1 - a) + g[r1 + k] * a) * b); } } }
   for (let i = 0; i < out.length; i++) out[i] /= sum; return out;
 }
-function grime() { const S = 256, a = clouds(S, 4, 5, 3), b = clouds(S, 8, 4, 9), c = clouds(S, 6, 5, 21), d = new Uint8Array(S * S * 4); for (let i = 0; i < S * S; i++) { d[i * 4] = a[i] * 255; d[i * 4 + 1] = b[i] * 255; d[i * 4 + 2] = Math.min(1, Math.max(0, (c[i] - .5) * 2 + .5)) * 255; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
+export function grime() { const S = 256, a = clouds(S, 4, 5, 3), b = clouds(S, 8, 4, 9), c = clouds(S, 6, 5, 21), d = new Uint8Array(S * S * 4); for (let i = 0; i < S * S; i++) { d[i * 4] = a[i] * 255; d[i * 4 + 1] = b[i] * 255; d[i * 4 + 2] = Math.min(1, Math.max(0, (c[i] - .5) * 2 + .5)) * 255; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
 
 // Sky dome: hazy horizon, broken cloud, far rooftops and the glow around the sun. One picture, drawn once.
 export function makeSky(sun) {
@@ -95,4 +96,27 @@ export function bakeAir(renderer, map, bounds) {
   }
   renderer.setRenderTarget(null); renderer.autoClear = was.auto; renderer.toneMapping = was.tone; renderer.shadowMap.enabled = was.sh; renderer.setClearColor(was.c, was.a); shot.depthTexture.dispose(); shot.dispose(); mat.dispose(); quad.dispose(); scene.overrideMaterial.dispose(); scene.children = [];
   air?.dispose(); air = rt; U.uAir.value = rt.texture; U.uAirMin.value.copy(min); U.uAirSize.value.set(w, h, d).multiplyScalar(cell); U.uCell.value = cell; return { w, h, d };
+}
+
+// The shadow of the map itself. It never moves, so it is drawn once, as sharp as memory allows.
+let cast = null;
+export function bakeSun(renderer, map, bounds, S) {
+  const cam = new THREE.OrthographicCamera(), c = bounds.getCenter(V()), p = V(), box = new THREE.Box3(); cam.position.copy(c).addScaledVector(U.uSunDir.value, bounds.getSize(V()).length()); cam.lookAt(c); cam.updateMatrixWorld();
+  for (let i = 0; i < 8; i++) box.expandByPoint(p.set(i & 1 ? bounds.min.x : bounds.max.x, i & 2 ? bounds.min.y : bounds.max.y, i & 4 ? bounds.min.z : bounds.max.z).applyMatrix4(cam.matrixWorldInverse));
+  Object.assign(cam, { left: box.min.x - .5, right: box.max.x + .5, bottom: box.min.y - .5, top: box.max.y + .5, near: -box.max.z - .5, far: -box.min.z + .5 }); cam.updateProjectionMatrix();
+  const depthTexture = new THREE.DepthTexture(S, S, THREE.UnsignedShortType); depthTexture.compareFunction = THREE.LessEqualCompare; depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+  const rt = new THREE.WebGLRenderTarget(S, S, { depthTexture, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), scene = new THREE.Scene(), on = renderer.shadowMap.enabled; scene.children = [map]; scene.matrixWorldAutoUpdate = false; scene.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
+  renderer.shadowMap.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.shadowMap.enabled = on; scene.overrideMaterial.dispose(); scene.children = [];
+  cast?.depthTexture.dispose(); cast?.dispose(); cast = rt; U.uShadow.value = depthTexture; U.uShadowSize.value.set(S, S); U.uShadowAt.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+}
+// The people: a small picture of what stands near the camera, drawn again as they move
+export class Moving {
+  constructor(sun, S = 1024, R = 26) {
+    this.sun = sun; this.R = R; this.texel = R * 2 / S; const depthTexture = new THREE.DepthTexture(S, S, THREE.UnsignedShortType); depthTexture.compareFunction = THREE.LessEqualCompare; depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+    sun.castShadow = true; sun.shadow.mapSize.set(S, S); sun.shadow.map = new THREE.WebGLRenderTarget(S, S, { depthTexture, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 100 }); sun.shadow.camera.updateProjectionMatrix();
+    this.depth = depthTexture; U.uMovingAt.value = sun.shadow.matrix; const m = new THREE.Matrix4().lookAt(U.uSunDir.value, V(), V(0, 1, 0)); this.right = V(); this.up = V(); m.extractBasis(this.right, this.up, V()); this.at = V();
+  }
+  on(yes) { U.uMovingOn.value = yes ? 1 : 0; U.uMoving.value = yes ? this.depth : none; }
+  // Moves in whole texels, so the edges do not shimmer
+  aim(camera, ahead = 18) { const { at, right, up, texel, sun } = this; camera.getWorldDirection(at); at.y = 0; at.normalize().multiplyScalar(ahead).add(camera.position); for (const d of [right, up]) { const v = at.dot(d); at.addScaledVector(d, Math.round(v / texel) * texel - v); } sun.target.position.copy(at); sun.position.copy(at).addScaledVector(U.uSunDir.value, 50); }
 }

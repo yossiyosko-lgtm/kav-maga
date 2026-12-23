@@ -9,7 +9,7 @@ import { play } from '../core/audio.js';
 import { build } from '../core/attachments.js';
 import { weaponModel } from './models.js';
 import { Soldier, rayCapsule } from './soldier.js';
-import { ViewModel, SWAP } from './viewmodel.js';
+import { ViewModel, SWAP, LIFT } from './viewmodel.js';
 import { CUES } from './weaponanim.js';
 import { Drops } from './drops.js';
 import { Gear, SPEED } from './gear.js';
@@ -139,13 +139,13 @@ export class Match {
   }
   // Weapon for the next life. Also saved as the player's loadout.
   choose(id) { if (this.me.alive || !PRIMARY.includes(id) || id === settings.primary) return; set('primary', id); play('swap'); }
-  equip(slot, now) { const m = this.me, g = m.guns[slot]; m.slot = slot; m.reload = 0; m.rackTo = 0; m.cycleAt = 0; m.lastShot = -9; m.swap = now ? .28 : SWAP; m.climb = 0; m.fireBuf = 0; m.heal = 0; m.arm = null; play('swap'); this.vm.equip(g.id, g.w.picks, now); }
+  equip(slot, now) { const m = this.me, g = m.guns[slot]; m.slot = slot; m.reload = 0; m.rackTo = 0; m.cycleAt = 0; m.lastShot = -9; m.swap = now ? LIFT : SWAP; m.climb = 0; m.fireBuf = 0; m.heal = 0; m.arm = null; play('swap'); this.vm.equip(g.id, g.w.picks, now); }
   // Pump once after loading an empty shotgun
   rack(m) { if (!m.reloadEmpty || !m.guns[m.slot].w.shell) return; m.reloadEmpty = false; m.rackTo = this.now + .5; m.cycleAt = this.now + .2; }
   eject(w) { const cam = this.world.camera, right = V(1, 0, 0).applyQuaternion(cam.quaternion), at = this.vm.port(); this.fx.casing(at, right.multiplyScalar(1.5 + Math.random()).add(V(Math.random() - .5, 1.6 + Math.random() * .8, Math.random() - .5)).add(this.me.vel), this.me.cap.start.y - .34, w.shell ? 0xb02a20 : 0xe0b050, w.shell ? 2.1 : w.slot === 2 ? .8 : 1); }
   size(id) { return WEAPONS[id].mag; }
   move(p, wish, speed, dt, jump) {
-    const k = p.slide > 0 ? 1.6 : p.ground ? p.bot ? 13 : wish.lengthSq() > .01 ? 9.5 : 11.5 : 2.2; // a person needs a moment to start, stop and turn around
+    const k = p.slide > 0 ? 1.6 : p.ground ? p.bot ? 13 : wish.lengthSq() > .01 ? 13 : 15 : 2.2; // a person needs a moment to start, stop and turn around
     p.vel.x += (wish.x * speed - p.vel.x) * (1 - Math.exp(-k * dt)); p.vel.z += (wish.z * speed - p.vel.z) * (1 - Math.exp(-k * dt));
     p.coyote = p.ground ? .1 : (p.coyote ?? 0) - dt;
     if (jump && p.coyote > 0) { p.vel.y = p.bot ? 6.9 : this.now - (p.landed ?? -9) < .45 ? 5.2 : 6.3; /* no strength for a full jump right after landing */ p.ground = false; p.coyote = 0; p.jumped = true; }
@@ -193,7 +193,7 @@ export class Match {
     if (live && !this.client && this.mode.rounds) this.roundStep(dt); if (this.phase === 'ended') return;
     this.drops.update(dt); this.gear.update(dt);
     this.fx.update(dt, this.world.camera);
-    const cam = this.world.camera; cam.updateMatrixWorld(); this.frustum ??= new THREE.Frustum(); this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const p of this.players) if (p.body) p.body.cull(this.frustum, this.root);
+    const cam = this.world.camera; cam.updateMatrixWorld(); this.frustum ??= new THREE.Frustum(); this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const p of this.players) if (p.body) p.body.cull(this.frustum, this.root, this.world, dt); this.world.people = this.players.filter(p => p.body).map(p => p.body);
     if (this.net && this.now > this.tagAt) { this.tagAt = this.now + .1; for (const p of this.players) p.tag = !p.bot && p !== this.me && p.alive && (p.team === this.me.team || (this.eye(p).distanceTo(cam.position) < 70 && this.seen(cam.position, this.eye(p)))); } // an enemy's name shows only while he is in plain view
     if (live && !this.client && !this.mode.rounds && (this.time <= 0 || this.scores.a >= this.mode.limit || this.scores.b >= this.mode.limit)) {
       this.finish(this.scores.a === this.scores.b ? null : this.scores.a > this.scores.b ? 'a' : 'b');
@@ -223,7 +223,7 @@ export class Match {
       cam.position.y = Math.max(cam.position.y - dt * 2.2, m.cap.start.y - .05); cam.rotation.z = lerp(cam.rotation.z, .5, Math.min(1, dt * 5));
       if (this.mode.rounds && m.respawn < CHOOSE - 2.2 && this.watch(m, cam, dt, input)) { /* looking over a teammate's shoulder until the next round */ }
       else if (m.killer?.alive) { const d = this.eye(m.killer).sub(cam.position), y = Math.atan2(-d.x, -d.z), k = Math.min(1, dt * 6); m.yaw += Math.atan2(Math.sin(y - m.yaw), Math.cos(y - m.yaw)) * k; m.pitch += (Math.atan2(d.y, Math.hypot(d.x, d.z)) - m.pitch) * k; cam.rotation.set(m.pitch, m.yaw, cam.rotation.z); }
-      const dead = CHOOSE - m.respawn; if (dead > .35) {
+      const dead = CHOOSE - m.respawn; if (dead <= .35) for (let i = 1; i < 6; i++) input.used('Digit' + i); else { // keys pressed in the fight do not choose a weapon
         PRIMARY.forEach((id, i) => { if (input.hit('Digit' + (i + 1))) this.choose(id); });
         const turn = (input.hit('WheelDown') ? 1 : 0) - (input.hit('WheelUp') ? 1 : 0); if (turn) this.choose(PRIMARY[(PRIMARY.indexOf(settings.primary) + turn + PRIMARY.length) % PRIMARY.length]);
         if (dead > EARLY && !this.mode.rounds && input.hit('Space')) { if (this.client) this.net.send({ t: 'deploy' }); else m.respawn = 0; }
@@ -235,18 +235,18 @@ export class Match {
     this.vm.look(input.dx, input.dy, dt); input.dx = input.dy = 0;
     const f = (input.down('KeyW') ? 1 : 0) - (input.down('KeyS') ? 1 : 0), s = (input.down('KeyD') ? 1 : 0) - (input.down('KeyA') ? 1 : 0), fwd = dirOf(m.yaw);
     const wish = V(-Math.sin(m.yaw) * f + Math.cos(m.yaw) * s, 0, -Math.cos(m.yaw) * f - Math.sin(m.yaw) * s); if (wish.lengthSq() > 1) wish.normalize();
-    const crouch = input.down('KeyC'), tapC = input.hit('KeyC'); m.slideWait -= dt; m.jumpBuf = input.hit('Space') ? .13 : m.jumpBuf - dt; m.fireBuf = input.hit('Fire') ? .16 : m.fireBuf - dt;
+    const crouch = input.down('KeyC'), tapC = input.want('KeyC', 220); m.slideWait -= dt; m.jumpBuf = input.hit('Space') ? .13 : m.jumpBuf - dt; m.fireBuf = input.hit('Fire') ? .24 : m.fireBuf - dt;
     if (this.phase !== 'ended') this.useGear(m, input, live, dt, f);
-    const busy = m.heal > 0 || !!m.arm, sprinting = input.down('ShiftLeft') && f > 0 && !input.aim && !input.fire && m.fireBuf <= 0 && !m.mantle && !busy, ground = Math.hypot(m.vel.x, m.vel.z), aim = input.aim && !busy, tapV = input.hit('KeyV');
+    const busy = m.heal > 0 || !!m.arm, sprinting = input.down('ShiftLeft') && f > 0 && !input.aim && !input.fire && m.fireBuf <= 0 && !m.mantle && !busy, ground = Math.hypot(m.vel.x, m.vel.z), aim = input.aim && !busy, tapV = input.want('KeyV', 220) && (m.cover || m.ground);
     // --- hugging a wall and leaning ---
     if (!live || sprinting || m.slide > 0 || m.mantle || m.jumpBuf > 0 || !m.ground && m.cover && this.now - m.cover.t > .3) m.cover = null;
-    else if (tapV) { if (m.cover) m.cover = null; else { const w = cover.near(this.world, m.cap, fwd); if (w && m.ground) { m.cover = { n: w.n, t: this.now }; play('step', .8); m.joltV += 1.2; this.hugs = (this.hugs ?? 0) + 1; } } }
+    else if (tapV) { if (m.cover) { m.cover = null; input.used('KeyV'); } else { const w = cover.near(this.world, m.cap, fwd); if (w && m.ground) { input.used('KeyV'); m.cover = { n: w.n, t: this.now }; play('step', .8); m.joltV += 1.2; this.hugs = (this.hugs ?? 0) + 1; } } }
     const hug = m.cover ? cover.hold(this.world, m, wish, fwd, aim && !m.reload && !m.swap, dt) : null; if (!hug) m.cover = null; if (this.now > (m.hintAt ?? 0)) { m.hintAt = this.now + .2; m.hint = (this.hugs ?? 0) > 3 ? '' : m.cover ? 'cover' : m.ground && ground < 3.5 && !aim && cover.near(this.world, m.cap, fwd)?.d < .6 ? 'wall' : ''; }
-    const tilt = sprinting || m.slide > 0 || m.mantle || !m.ground ? 0 : (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0) || hug?.lean || 0; m.lean += (cover.room(this.world, this.eye(m, 0), m.yaw, tilt) - m.lean) * (1 - Math.exp(-10 * dt)); if (Math.abs(m.lean) < .004) m.lean = 0;
-    m.pace = clamp(m.pace + (sprinting ? dt / .4 : -dt / .2), 0, 1); m.tired = clamp(m.tired + (m.sprint ? dt / 9 : -dt / 5), 0, 1); m.fear *= Math.exp(-1.6 * dt);
-    if (live && tapC && m.ground && ground > 5.6 && m.slideWait <= 0 && m.slide <= 0) { const d = m.vel.clone().setY(0).normalize(); m.vel.x = d.x * 9.6; m.vel.z = d.z * 9.6; m.slide = .62; m.slideDir = d; m.slideWait = 1; play('slide'); }
-    m.slide = m.ground ? m.slide - dt : Math.min(m.slide, .1); m.sprint = sprinting && !crouch && m.slide <= 0; m.sprintOut = m.sprint ? .14 : Math.max(0, m.sprintOut - dt);
-    const low = m.slide > 0 ? 1 : hug?.rise ? 0 : crouch || hug?.low ? .85 : 0, head = low < m.low && this.world.ray(m.cap.end.clone(), V(0, 1, 0), .4); if (!head) m.low += (low - m.low) * (1 - Math.exp(-11 * dt));
+    const tilt = sprinting || m.slide > 0 || m.mantle || !m.ground ? 0 : (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0) || hug?.lean || 0; m.lean += (cover.room(this.world, this.eye(m, 0), m.yaw, tilt) - m.lean) * (1 - Math.exp(-13 * dt)); if (Math.abs(m.lean) < .004) m.lean = 0;
+    m.pace = clamp(m.pace + (sprinting ? dt / .28 : -dt / .2), 0, 1); m.tired = clamp(m.tired + (m.sprint ? dt / 9 : -dt / 5), 0, 1); m.fear *= Math.exp(-1.6 * dt);
+    if (live && tapC && m.ground && ground > 5.6 && m.slideWait <= 0 && m.slide <= 0) { input.used('KeyC'); const d = m.vel.clone().setY(0).normalize(); m.vel.x = d.x * 9.6; m.vel.z = d.z * 9.6; m.slide = .62; m.slideDir = d; m.slideWait = 1; play('slide'); }
+    m.slide = m.ground ? m.slide - dt : Math.min(m.slide, .1); m.sprint = sprinting && !crouch && m.slide <= 0; m.sprintOut = m.sprint ? .09 : Math.max(0, m.sprintOut - dt);
+    const low = m.slide > 0 ? 1 : hug?.rise ? 0 : crouch || hug?.low ? .85 : 0, head = low < m.low && this.world.ray(m.cap.end.clone(), V(0, 1, 0), .4); if (!head) m.low += (low - m.low) * (1 - Math.exp(-14 * dt));
     if (m.mantle) {
       const a = m.mantle; a.t = Math.min(1, a.t + dt / a.time); const up = Math.min(1, a.t * 1.6), on = clamp((a.t - .35) / .65, 0, 1), to = V(lerp(a.from.x, a.to.x, on), lerp(a.from.y, a.to.y, up * (2 - up)), lerp(a.from.z, a.to.z, on)); m.cap.translate(to.sub(m.cap.start)); m.vel.set(fwd.x * 3, 0, fwd.z * 3);
       if (a.t >= 1) { m.mantle = null; m.ground = true; }
@@ -266,11 +266,11 @@ export class Match {
       const was = 1 - m.reload / m.reloadTime; m.reload -= dt; const t = 1 - m.reload / m.reloadTime; for (const c of w.shell ? CUES.shell : m.reloadEmpty ? CUES.empty : CUES.mag) if (was < c && t >= c) play('swap', 1.5);
       if (m.reload <= 0) { const n = Math.min(w.shell ? 1 : w.mag + (g.mag ? 1 : 0) - g.mag, g.reserve); g.mag += n; /* one round stays in the chamber */ g.reserve -= n; m.reload = 0; if (w.shell) { if (g.mag < w.mag && g.reserve) m.reload = m.reloadTime; else this.rack(m); } }
     }
-    if (input.hit('Digit1') && m.slot !== 0 && !m.swap) return this.equip(0);
-    if (input.hit('Digit2') && m.slot !== 1 && !m.swap) return this.equip(1);
+    if (input.want('Digit1') && !m.swap) { input.used('Digit1'); if (m.slot !== 0) return this.equip(0); }
+    if (input.want('Digit2') && !m.swap) { input.used('Digit2'); if (m.slot !== 1) return this.equip(1); }
     if (input.hit('KeyF')) this.vm.inspect = 0;
-    if (input.hit('KeyR') || (!g.mag && !m.reload && g.reserve && this.now - m.lastShot > (w.shell ? .7 : .25))) if (!m.reload && !m.swap && !busy && g.mag < w.mag && g.reserve) { m.reload = m.reloadTime = w.shell ?? w.reload; m.reloadEmpty = !g.mag; }
-    for (const st of STREAKS) if (input.hit('Digit' + st.key) && live) this.useStreak(st.id);
+    if (input.want('KeyR') || (!g.mag && !m.reload && g.reserve && this.now - m.lastShot > (w.shell ? .7 : .25))) if (!m.reload && !m.swap && !busy && g.mag < w.mag && g.reserve) { input.used('KeyR'); m.reload = m.reloadTime = w.shell ?? w.reload; m.reloadEmpty = !g.mag; }
+    for (const st of STREAKS) if (live && input.hit('Digit' + st.key)) this.useStreak(st.id);
     // Recoil settles back to where the player was aiming
     if (this.now - m.lastShot > .09) { const d = Math.min(m.climb, (m.climb * 9 + .05) * dt); m.climb -= d; m.pitch -= d; m.burst = Math.max(0, m.burst - dt * 14); }
     // the kick arrives as a fast push over a few frames, not as a jump
@@ -299,10 +299,10 @@ export class Match {
   }
   // Bandage, grenades and commands to bots
   useGear(m, input, live, dt, f) {
-    const tapH = input.hit('KeyH'), cancel = input.fire || m.fireBuf > 0 || m.mantle || (input.down('ShiftLeft') && f > 0) || m.slide > 0;
-    if (m.heal > 0) { if (cancel || tapH || !live) m.heal = 0; else { const was = m.heal; m.heal -= dt; if (Math.floor(was / .55) !== Math.floor(m.heal / .55)) play('step', .5); if (m.heal <= 0) { m.heal = 0; m.kits--; m.hp = HEALTH; play('reload', .7); if (this.client) this.net.send({ t: 'heal' }); } } }
-    else if (tapH && live && m.kits > 0 && m.hp < HEALTH - 1 && !m.swap && !m.arm && !cancel) { m.heal = HEAL; m.reload = 0; play('swap'); }
-    for (const kind in NADES) { const { key } = NADES[kind]; if (!input.down(key)) { if (m.armLock === key) m.armLock = null; } else if (!m.arm && live && m[kind] > 0 && !m.swap && !m.mantle && m.armLock !== key && !input.aim) { m.arm = kind; m.armAt = this.now; m.heal = m.reload = 0; play('swap'); } }
+    const tapH = input.want('KeyH') && (m.heal > 0 || !m.swap && !m.arm), cancel = input.fire || m.fireBuf > 0 || m.mantle || (input.down('ShiftLeft') && f > 0) || m.slide > 0;
+    if (m.heal > 0) { if (cancel || tapH || !live) { m.heal = 0; input.used('KeyH'); } else { const was = m.heal; m.heal -= dt; if (Math.floor(was / .55) !== Math.floor(m.heal / .55)) play('step', .5); if (m.heal <= 0) { m.heal = 0; m.kits--; m.hp = HEALTH; play('reload', .7); if (this.client) this.net.send({ t: 'heal' }); } } }
+    else if (tapH && live && m.kits > 0 && m.hp < HEALTH - 1 && !cancel) { input.used('KeyH'); m.heal = HEAL; m.reload = 0; play('swap'); }
+    for (const kind in NADES) { const { key } = NADES[kind]; if (!input.down(key) && !input.want(key)) { if (m.armLock === key) m.armLock = null; } else if (!m.arm && live && m[kind] > 0 && !m.swap && !m.mantle && m.armLock !== key && !input.aim) { input.used(key); m.arm = kind; m.armAt = this.now; m.heal = m.reload = 0; play('swap'); } }
     if (m.arm) {
       const { key, fuse } = NADES[m.arm], dir = dirOf(m.yaw, Math.min(1.45, m.pitch + .13)), from = this.eye(m), out = this.world.ray(from, dir, .45) ? .05 : .35, at = from.addScaledVector(dir, out), v = dir.multiplyScalar(SPEED).addScaledVector(m.vel, .5);
       if (input.aim || !live) { m.arm = null; m.armLock = key; this.gear.aim(null); } // the right mouse button puts it back
@@ -427,5 +427,5 @@ export class Match {
       flags: this.flags.map(({ id, pos, owner, progress, by, contested }) => ({ id, pos, owner, progress, by, contested })),
     };
   }
-  dispose() { this.world.scene.remove(this.root); this.vm.dispose(); this.world.camera.rotation.z = 0; this.world.camera.fov = settings.fov; this.world.camera.updateProjectionMatrix(); }
+  dispose() { this.world.people = []; this.world.scene.remove(this.root); this.vm.dispose(); this.world.camera.rotation.z = 0; this.world.camera.fov = settings.fov; this.world.camera.updateProjectionMatrix(); }
 }

@@ -1,37 +1,28 @@
 // Built-in three-lane map with four two-storey buildings. Everything is mirrored through the centre, so both teams get the same map.
-// Boxes are merged per material: about ten draw calls for the whole map.
+// All the boxes together are one mesh with one material (surface.js): a single draw call.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lit } from './light.js';
+import { LAYERS, METRES, mapMaterial } from './surface.js';
 
-const rnd = (s => () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 1013904223 | 0) >>> 0) / 4294967296)(7); // fixed seed: the map always looks the same
-function texture(draw, metres) {
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, S, S); draw(x, S);
-  const img = x.getImageData(0, 0, S, S), d = img.data; for (let i = 0; i < d.length; i += 4) { const n = (rnd() - .5) * 16; d[i] += n; d[i + 1] += n; d[i + 2] += n; } x.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1 / metres); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
-  // Relief from the same drawing: dark lines are joints and cracks
-  const at = (i, j) => d[((j + S) % S * S + (i + S) % S) * 4], q = new Uint8Array(S * S * 4); for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const k = (j * S + i) * 4, a = (at(i - 1, j) - at(i + 1, j)) * .011, b = (at(i, j + 1) - at(i, j - 1)) * -.011, l = 127 / Math.sqrt(a * a + b * b + 1); q[k] = 128 + a * l; q[k + 1] = 128 + b * l; q[k + 2] = 128 + l; q[k + 3] = 255; }
-  const n = new THREE.DataTexture(q, S, S); n.flipY = true; n.wrapS = n.wrapT = THREE.RepeatWrapping; n.repeat.copy(t.repeat); n.magFilter = THREE.LinearFilter; n.minFilter = THREE.LinearMipmapLinearFilter; n.generateMipmaps = true; n.needsUpdate = true; return { map: t, normalMap: n };
+const SINGLE = new Set(['concrete', 'crate', 'rust', 'teal', 'trim']); // objects with edges of their own. Walls are made of pieces, and their joins must not show
+// What the material needs to know at each corner: which look, the place in its picture, and how far the edges of this face are
+function dress(geo, look) {
+  geo.computeBoundingBox(); const { position: p, normal: n, uv } = geo.attributes, rim = new Float32Array(p.count * 4), id = new Float32Array(p.count).fill(LAYERS.indexOf(look)), k = METRES[look], own = look === 'rust' || look === 'teal', fit = look === 'crate';
+  for (let f = 0; f < p.count; f += 4) {
+    const w = Math.max(uv.getX(f), uv.getX(f + 1), uv.getX(f + 2)), h = Math.max(uv.getY(f), uv.getY(f + 1), uv.getY(f + 2)), flat = Math.abs(n.getY(f)) > .7;
+    for (let i = f; i < f + 4; i++) {
+      const u = uv.getX(i), v = uv.getY(i); if (SINGLE.has(look)) rim.set([u, v, w, h], i * 4); else rim.set([50, 50, 100, 100], i * 4);
+      if (fit) uv.setXY(i, u / w * Math.max(1, Math.round(w / k)), v / h * Math.max(1, Math.round(h / k))); // whole crates only
+      else if (own) uv.setXY(i, u / w * Math.max(1, Math.round(w / k)), v / k);
+      else if (flat) uv.setXY(i, p.getX(i) / k, -p.getZ(i) * Math.sign(n.getY(i)) / k); else uv.setXY(i, (p.getX(i) * n.getZ(i) - p.getZ(i) * n.getX(i)) / k, p.getY(i) / k); // the picture goes on from piece to piece
+    }
+  }
+  geo.setAttribute('rim', new THREE.BufferAttribute(rim, 4)); geo.setAttribute('look', new THREE.BufferAttribute(id, 1)); return geo;
 }
-const stains = (x, S, n, a, r = 90) => { for (let i = 0; i < n; i++) { const px = rnd() * S, py = rnd() * S, q = r * (.3 + rnd()); for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const g = x.createRadialGradient(px + ox, py + oy, 0, px + ox, py + oy, q); g.addColorStop(0, `rgba(40,42,38,${a})`); g.addColorStop(1, 'rgba(40,42,38,0)'); x.fillStyle = g; x.fillRect(px + ox - q, py + oy - q, q * 2, q * 2); } } };
-const line = (x, a, w, ...p) => { x.strokeStyle = `rgba(30,32,30,${a})`; x.lineWidth = w; x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); x.stroke(); };
-const LOOK = {
-  ground: [0xa7a294, 8, (x, S) => { stains(x, S, 16, .13); for (let i = 0; i <= 2; i++) { line(x, .3, 3, i * S / 2, 0, i * S / 2, S); line(x, .3, 3, 0, i * S / 2, S, i * S / 2); } for (let i = 0; i < 9; i++) { let a = rnd() * S, b = rnd() * S; const p = [a, b]; for (let k = 0; k < 6; k++) p.push(a += (rnd() - .5) * 60, b += rnd() * 30); line(x, .22, 1.4, ...p); } }],
-  concrete: [0xbdbeb4, 4, (x, S) => { stains(x, S, 9, .12); line(x, .32, 3, 0, 1, S, 1); line(x, .22, 2, S / 2, 0, S / 2, S); line(x, .22, 2, 0, S / 2, S, S / 2); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.fillStyle = 'rgba(30,32,30,.3)'; x.beginPath(); x.arc((i + .5) * S / 4, (j + .5) * S / 4, 4, 0, 7); x.fill(); } }],
-  plaster: [0xd9bd8c, 5, (x, S) => { stains(x, S, 14, .1, 120); for (let i = 0; i < 7; i++) { const a = rnd() * S * .8, b = rnd() * S * .8; x.fillStyle = 'rgba(120,98,80,.28)'; x.beginPath(); for (let k = 0; k < 9; k++) { const q = 12 + rnd() * 26, t = k / 9 * 6.28; x.lineTo(a + 40 + Math.cos(t) * q * 1.4, b + 40 + Math.sin(t) * q); } x.fill(); } }],
-  brick: [0xb4785a, 2, (x, S) => { x.fillStyle = '#d6cfc4'; x.fillRect(0, 0, S, S); const h = S / 16, w = S / 8; for (let r = 0; r < 16; r++) for (let k = -1; k < 9; k++) { const v = 205 + rnd() * 50 | 0; x.fillStyle = `rgb(${v},${v - 12},${v - 18})`; x.fillRect((k + (r % 2) / 2) * w + 2, r * h + 2, w - 4, h - 4); } }],
-  floor: [0x8d7a62, 3, (x, S) => { for (let i = 0; i < 12; i++) { const v = 205 + rnd() * 50 | 0; x.fillStyle = `rgb(${v},${v - 6},${v - 12})`; x.fillRect(0, i * S / 12, S, S / 12 - 2); line(x, .35, 2, 0, i * S / 12, S, i * S / 12); const b = rnd() * S; line(x, .4, 2, b, i * S / 12, b, (i + 1) * S / 12); } }],
-  trim: [0x57605f, 3, (x, S) => stains(x, S, 6, .15)],
-  teal: [0x4f8582, 2, corrugated], rust: [0xb4603a, 2, corrugated],
-  ceiling: [0xe6e0d2, 4, (x, S) => { stains(x, S, 6, .07); for (let i = 0; i < 2; i++) { line(x, .2, 3, 0, i * S / 2, S, i * S / 2); line(x, .2, 3, i * S / 2, 0, i * S / 2, S); } }],
-  crate: [0xc09a62, 1.2, (x, S) => { for (let i = 0; i < 6; i++) { const v = 215 + rnd() * 40 | 0; x.fillStyle = `rgb(${v},${v - 8},${v - 16})`; x.fillRect(0, i * S / 6, S, S / 6 - 3); } x.lineWidth = 34; x.strokeStyle = 'rgba(110,80,45,.45)'; x.strokeRect(17, 17, S - 34, S - 34); line(x, .25, 30, 20, S - 20, S - 20, 20); }],
-};
-function corrugated(x, S) { for (let i = 0; i < 10; i++) { const g = x.createLinearGradient(i * S / 10, 0, (i + 1) * S / 10, 0); g.addColorStop(0, '#8f8f8f'); g.addColorStop(.3, '#fff'); g.addColorStop(.65, '#f2f2f2'); g.addColorStop(1, '#8a8a8a'); x.fillStyle = g; x.fillRect(i * S / 10, 0, S / 10 + 1, S); } stains(x, S, 8, .16); }
-
 export function buildRange() {
-  const g = new THREE.Group(), parts = {};
+  const g = new THREE.Group(), parts = [];
   // Box by centre x/z, bottom y. Mirrored through the centre unless `once`.
-  const add = (look, geo) => (parts[look] ??= []).push(geo);
+  const add = (look, geo) => parts.push(dress(geo, look));
   const shape = (w, h, d) => { const geo = new THREE.BoxGeometry(w, h, d), uv = geo.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; for (let i = 0; i < 24; i++) { const [u, v] = dims[i >> 2]; uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); } return geo; };
   const once = (look, x, z, w, d, h, y = 0) => add(look, shape(w, h, d).translate(x, y + h / 2, z));
   const both = (look, x, z, w, d, h, y = 0) => { once(look, x, z, w, d, h, y); once(look, -x, -z, w, d, h, y); };
@@ -94,7 +85,7 @@ export function buildRange() {
   both('rust', 17, 3, 2.6, 7, 2.7); both('teal', 24, -8, 7, 2.6, 2.7); both('crate', 9.6, 19.6, 1.8, 1.8, 1.8); both('concrete', 3, 20, 5, .8, 1.2);
   both('concrete', 27, 13, .8, 8, 2.8); both('concrete', 29, 2, .8, 7, 2.8); both('concrete', 23.4, 21, 3, .8, 1.2); both('crate', 13, -4.5, 2, 2, 1.3); both('teal', 0, 12, 2.4, 5.6, 2.7);
 
-  for (const [look, geos] of Object.entries(parts)) { const [color, metres, draw] = LOOK[look], m = new THREE.Mesh(mergeGeometries(geos), lit(new THREE.MeshLambertMaterial({ color, ...texture(draw, metres) }), 'map')); m.name = 'map_' + look; g.add(m); geos.forEach(q => q.dispose()); }
+  const m = new THREE.Mesh(mergeGeometries(parts), mapMaterial()); m.name = 'map'; g.add(m); parts.forEach(q => q.dispose());
   for (const [n, s] of [['a', -1], ['b', 1]]) for (let i = 0; i < 6; i++) { const o = new THREE.Object3D(); o.name = `spawn_${n}_${i}`; o.position.set(s * 33.5, .05, -15 + i * 6); g.add(o); }
   for (const [n, x, y, z] of [['a', -21, 0, -3], ['b', 0, 1.6, 0], ['c', 21, 0, 3]]) { const o = new THREE.Object3D(); o.name = 'flag_' + n; o.position.set(x, y + .03, z); g.add(o); }
   return g;

@@ -1,7 +1,7 @@
 import { emit } from './bus.js';
 const KEY = 'kav-maga-settings';
 const defaults = {
-  sens: 1, fov: 80, volume: 0.6, voice: 0.9, quality: 'mid', hudScale: 1, shake: 1, enemyColor: 'red',
+  sens: 1, fov: 80, volume: 0.6, voice: 0.9, quality: 'mid', hudScale: 1, shake: 1, raw: true, enemyColor: 'red',
   name: 'שחקן', primary: 'shaham', secondary: 'ziz',
   builds: {}, // weapon id: { slot: option }, see attachments.js
   mode: 'tdm', map: 'range', bots: 4, difficulty: 'normal',

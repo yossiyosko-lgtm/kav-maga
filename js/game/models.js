@@ -33,7 +33,7 @@ function paintFast() {
   }; return lit(m, 'gun');
 }
 export const gunMaterial = paintFast();
-const lensMaterial = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: .09, depthWrite: false, side: THREE.DoubleSide });
+const lensMaterial = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: .09, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 
 class Kit {
   parts = { body: [], mag: [], bolt: [] };

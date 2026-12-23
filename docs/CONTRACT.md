@@ -29,7 +29,8 @@ Never read WEAPONS directly for a weapon in play: `build(id, picks)` in js/core/
 The player's picks are `settings.builds[id] = { sight, barrel, mag, grip }`. A server must run `build` itself and ignore numbers sent by a client.
 `w.start` = spare bullets at the start of a life, `w.reserve` = the most that can be carried. The rest comes from drops (js/game/drops.js).
 
-`input`: `dx, dy` (mouse pixels, consumed by update), `fire`, `aim`, `down(code)` held, `hit(code)` pressed once.
+`input`: `dx, dy` (mouse pixels, consumed by update), `fire`, `aim`, `down(code)` held, `hit(code)` pressed once (takes the press).
+`want(code, ms)`: pressed in the last ms (default in js/main.js), without taking it. `used(code)` takes it. An action that has to wait (reload during a swap, a wall two steps away) asks with `want` every step and calls `used` only when it really starts, so no press is lost on a slow computer.
 
 ## Bus events (js/core/bus.js)
 | Event | Data |

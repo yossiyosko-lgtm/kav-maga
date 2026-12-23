@@ -6,13 +6,14 @@ import { U } from './light.js';
 import { model } from './gear.js';
 import { rest, reloadPose, shellPose, pump, turnBolt, movePart, ease } from './weaponanim.js';
 const { clamp, lerp } = THREE.MathUtils, S = .78, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
-export const SWAP = .44; const LIFT = .28; // seconds: whole change of weapon, and its second half
+const FIRST = -3; // drawn before everything else, so that nothing is painted behind the weapon
+export const SWAP = .36, LIFT = .23; // seconds: whole change of weapon, and its second half
 function star() { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.translate(32, 32); for (let i = 0; i < 7; i++) { x.rotate(Math.PI * 2 / 7 + i * .3); const g = x.createLinearGradient(0, 0, 31, 0); g.addColorStop(0, 'rgba(255,238,190,1)'); g.addColorStop(1, 'rgba(255,140,40,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(0, -5); x.lineTo(20 + (i % 3) * 5, 0); x.lineTo(0, 5); x.fill(); } const g = x.createRadialGradient(0, 0, 0, 0, 0, 15); g.addColorStop(0, 'rgba(255,255,240,1)'); g.addColorStop(1, 'rgba(255,190,90,0)'); x.fillStyle = g; x.fillRect(-32, -32, 64, 64); return new THREE.CanvasTexture(c); }
 
 export class ViewModel {
   constructor(camera) {
-    this.camera = camera; this.root = new THREE.Group(); this.root.scale.setScalar(S); this.arms = new Arms(); camera.add(this.arms.group, this.root);
-    const glow = new THREE.MeshBasicMaterial({ map: star(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), side = new THREE.PlaneGeometry(.3, .13); side.rotateY(Math.PI / 2); side.translate(0, 0, -.13);
+    this.camera = camera; this.root = new THREE.Group(); this.root.scale.setScalar(S); this.arms = new Arms(); camera.add(this.arms.group, this.root); for (const g of [this.root, this.arms.group, this.arms.model]) g.renderOrder = FIRST;
+    const glow = new THREE.MeshBasicMaterial({ map: star(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true }), side = new THREE.PlaneGeometry(.3, .13); side.rotateY(Math.PI / 2); side.translate(0, 0, -.13);
     this.flash = new THREE.Group(); this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), glow), new THREE.Mesh(side, glow)); this.root.add(this.flash); this.flash.visible = false;
     this.dot = new THREE.Mesh(new THREE.CircleGeometry(.0013, 12), new THREE.MeshBasicMaterial({ color: 0xff2a1a, depthTest: false, transparent: true })); this.dot.renderOrder = 5; this.dot.visible = false; camera.add(this.dot);
     this.props = Object.fromEntries(['kit', 'frag', 'smoke'].map(k => { const p = model(k); p.visible = false; camera.add(p); return [k, p]; })); this.hands = 0;
@@ -20,7 +21,7 @@ export class ViewModel {
   }
   // now = true puts it straight in the hands (after a respawn)
   equip(id, picks, now) { const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
-  take(g) { if (this.gun) this.root.remove(this.gun); this.gun = g; this.next = null; this.root.add(g); this.flash.position.set(0, g.userData.bore, g.userData.muzzle - .02); }
+  take(g) { if (this.gun) this.root.remove(this.gun); this.gun = g; this.next = null; g.renderOrder = FIRST; this.root.add(g); this.flash.position.set(0, g.userData.bore, g.userData.muzzle - .02); }
   look(dx, dy, dt) { const k = Math.min(1, dt * 12); this.swayX = lerp(this.swayX, clamp(dx * .0011, -.05, .05), k); this.swayY = lerp(this.swayY, clamp(dy * .0011, -.05, .05), k); }
   hide() { for (const k in this.props) this.props[k].visible = false; this.root.visible = this.arms.group.visible = this.dot.visible = false; this.inspect = -1; }
   muzzle() { return this.root.localToWorld(this.flash.position.clone()); }

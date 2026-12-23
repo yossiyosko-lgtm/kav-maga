@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { emit } from '../core/bus.js';
 import { KITS } from '../core/rules.js';
 import { play } from '../core/audio.js';
-const MAX = 18, LIFE = 30, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), none = new THREE.Matrix4().makeScale(0, 0, 0);
+const MAX = 18, LIFE = 30, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), up = V(0, 1), size = V(), place = V(), q = new THREE.Quaternion(), mt = new THREE.Matrix4();
 function pouch() {
   const g = []; const box = (c, w, h, d, x, y, z, r = 0) => { const b = new THREE.BoxGeometry(w, h, d), k = new THREE.Color(c), a = new Float32Array(72); for (let i = 0; i < 24; i++) k.toArray(a, i * 3); b.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (r) b.rotateZ(r); b.translate(x, y, z); g.push(b); };
   box(0x4f5a34, .34, .13, .2, 0, .065, 0); box(0x3a4326, .35, .03, .21, 0, .135, 0); box(0x20261a, .05, .15, .212, -.09, .07, 0); box(0x20261a, .05, .15, .212, .09, .07, 0); box(0x1b2022, .05, .17, .08, -.05, .2, .03, .25); box(0x1b2022, .05, .17, .08, .02, .2, -.03, -.1); box(0xd3a044, .035, .02, .06, -.071, .292, .03, .25); box(0xd3a044, .035, .02, .06, .028, .292, -.03, -.1);
@@ -14,7 +14,7 @@ function pouch() {
 export class Drops {
   constructor(match) {
     this.m = match; this.list = []; this.rev = 0; // rev: changes whenever a pack appears or disappears
-    const mk = (g, m) => { const i = new THREE.InstancedMesh(g, m, MAX); i.frustumCulled = false; for (let n = 0; n < MAX; n++) i.setMatrixAt(n, none); match.root.add(i); return i; };
+    const mk = (g, m) => { const i = new THREE.InstancedMesh(g, m, MAX); i.frustumCulled = false; i.count = 0; match.root.add(i); return i; };
     this.box = mk(pouch(), new THREE.MeshLambertMaterial({ vertexColors: true })); const ring = new THREE.RingGeometry(.36, .44, 28); ring.rotateX(-Math.PI / 2); this.ring = mk(ring, new THREE.MeshBasicMaterial({ color: 0xffc24b, transparent: true, opacity: .8, depthWrite: false }));
   }
   add(p) {
@@ -34,13 +34,13 @@ export class Drops {
   }
   near(pos, far) { let best = null, d = far; for (const k of this.list) { const l = k.pos.distanceTo(pos); if (l < d) { d = l; best = k; } } return best; }
   update(dt) {
-    const m = this.m, up = V(0, 1, 0), q = new THREE.Quaternion(), mt = new THREE.Matrix4(); if (!this.list.length && !this.drawn) return;
+    const m = this.m; if (!this.list.length && !this.drawn) return;
     for (const k of this.list) { k.t -= dt; if (!m.client) for (const p of m.players) {
       if (!p.alive || m.now < (p.noPick ?? 0) || (!Object.keys(k.bullets).length && !k.kit) || Math.hypot(p.cap.start.x - k.pos.x, p.cap.start.z - k.pos.z) > 1.05 || Math.abs(p.cap.start.y - .35 - k.pos.y) > 1.1) continue;
       const had = p.guns.map(g => g.reserve), n = this.give(p, k), kit = k.kit && p.kits < (p.bot ? 1 : KITS); if (kit) { p.kits++; k.kit = false; } if ((n || kit) && p.remote) { p.noPick = m.now + .5; m.net.to(p.id, { t: 'ammo', add: p.guns.map((g, i) => g.reserve - had[i]), kit }); } // wait until his own browser knows
       if ((n || kit) && p === m.me) { emit('ammo', { amount: n, kit }); play('reload', .8); } } }
-    const count = this.list.length; this.list = this.list.filter(k => k.t > 0 && (m.client || k.kit || Object.keys(k.bullets).length)); if (this.list.length !== count) this.rev++;
-    for (let i = 0; i < MAX; i++) { const k = this.list[i]; if (!k) { this.box.setMatrixAt(i, none); this.ring.setMatrixAt(i, none); continue; } const out = Math.min(1, k.t / 1.5), beat = (1 + Math.sin(m.now * 4) * .07) * out; this.box.setMatrixAt(i, mt.compose(k.pos, q.setFromAxisAngle(up, k.turn), V(out, out, out))); this.ring.setMatrixAt(i, mt.compose(k.pos.clone().add(V(0, .03, 0)), q, V(beat, 1, beat))); }
+    const count = this.list.length; if (this.list.some(k => k.t <= 0 || !m.client && !k.kit && !Object.keys(k.bullets).length)) this.list = this.list.filter(k => k.t > 0 && (m.client || k.kit || Object.keys(k.bullets).length)); if (this.list.length !== count) this.rev++;
+    const n = Math.min(MAX, this.list.length); this.box.count = this.ring.count = n; for (let i = 0; i < n; i++) { const k = this.list[i], out = Math.min(1, k.t / 1.5), beat = (1 + Math.sin(m.now * 4) * .07) * out; this.box.setMatrixAt(i, mt.compose(k.pos, q.setFromAxisAngle(up, k.turn), size.setScalar(out))); this.ring.setMatrixAt(i, mt.compose(place.copy(k.pos).setY(k.pos.y + .03), q, size.set(beat, 1, beat))); }
     this.box.instanceMatrix.needsUpdate = this.ring.instanceMatrix.needsUpdate = true; this.drawn = this.list.length;
   }
 }

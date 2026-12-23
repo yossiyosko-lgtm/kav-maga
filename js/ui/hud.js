@@ -7,13 +7,16 @@ import { STREAKS, WEAPONS } from '../core/weapons.js';
 import { weaponThumbs } from '../game/models.js';
 
 const root = document.getElementById('hud'), R = {}, KIT = [['kits', 'H', 'חבישה'], ['frag', 'G', 'רימון רסס'], ['smoke', 'T', 'רימון עשן']];
+// The browser works through everything that is written to the page, also when nothing changed. So: only changes, and no finer than the eye can see.
 const put = (n, v) => { if (n._v !== v) n.textContent = n._v = v; };
+const sty = (n, k, v) => { const was = n._s ??= {}; if (was[k] === v) return; was[k] = v; if (k[0] === '-') n.style.setProperty(k, v); else n.style[k] = v; };
+const pct = x => Math.round(x * 200) / 2 + '%', px = x => Math.round(x * 2) / 2 + 'px';
 const ref = (k, cls, ...kids) => (R[k] = el('div', { className: cls }, ...kids));
 let last = null, subs = [], timers = new Set();
 const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
 
 export function mount() {
-  unmount(); root.hidden = false;
+  unmount(); root.hidden = false; shown = null;
   R.map = el('canvas', { width: 220, height: 220, className: 'minimap' });
   R.flags = {};
   root.append(
@@ -57,32 +60,38 @@ function damage(e) {
   const n = el('i'); n.style.transform = `rotate(${Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), -dx * Math.sin(yaw) - dz * Math.cos(yaw))}rad)`;
   R.dirs.append(n); later(() => n.remove(), 900);
 }
-const proj = new THREE.Vector3();
+const proj = new THREE.Vector3(); let beat = 0, shown = null;
 export function render(s, world, showBoard) {
-  last = s; const m = s.me, w = m.weapon, foe = m.team === 'a' ? 'b' : 'a';
+  last = s; const m = s.me, w = m.weapon, foe = m.team === 'a' ? 'b' : 'a'; beat++; quick(s, world, w, m); if (beat % (1 + (world.thrift ?? 0)) === 0 || m.alive !== shown || showBoard === R.board.hidden) { shown = m.alive; rest(s, world, m, w, foe, showBoard); } if (beat % (2 + (world.thrift ?? 0)) === 0) minimap(s, world.minimap);
+}
+// Numbers and bars: every frame on a fast computer, every second or third on a slow one
+function rest(s, world, m, w, foe, showBoard) {
   put(R.sa, String(Math.floor(s.scores[m.team]))); put(R.sb, String(Math.floor(s.scores[foe]))); put(R.time, clock(s.timeLeft)); put(R.mode, s.round ? `סבב ${s.round.n} · מנצחים ב־${s.limit}` : `${s.modeName} · עד ${s.limit}`);
   if (s.round) { const k = `${s.round.left[m.team]}/${s.round.left[foe]}`; if (R.left._v !== k) { R.left._v = k; const pips = (t, cls) => el('span', { className: cls }, ...s.players.filter(p => p.team === t).sort((a, b) => b.alive - a.alive).map(p => el('i', { className: p.alive ? '' : 'out' }))); R.left.replaceChildren(pips(m.team, 'ally'), pips(foe, 'foe')); } }
   put(R.ping, s.ping ? `השהיה ${s.ping}` : ''); R.ping.classList.toggle('bad', s.ping > 220);
   put(R.hint, m.arm ? 'משחררים וזורקים. עכבר ימני: ביטול' : m.alive && !m.heal && m.kits && m.hp < m.hpMax * .5 ? 'H: חבישה' : !m.alive || !m.hint || m.ads > .2 ? '' : m.hint === 'cover' ? 'עכבר ימני ליד פינה: הצצה. V: לעזוב את הקיר' : 'V: היצמדות לקיר');
   R.time.classList.toggle('low', s.timeLeft < 30);
-  put(R.hpn, String(Math.ceil(m.hp))); R.hp.firstChild.style.width = m.hp / m.hpMax * 100 + '%'; R.hp.style.setProperty('--n', m.parts); R.armor.firstChild.style.width = m.armor + '%'; R.armor.style.visibility = m.armor > 0 ? '' : 'hidden';
-  R.hp.classList.toggle('low', m.hp < m.hpMax * .34); R.hurt.style.setProperty('--low', m.alive ? Math.max(0, 1 - m.hp / (m.hpMax * .4)) : 0);
+  put(R.hpn, String(Math.ceil(m.hp))); sty(R.hp.firstChild, 'width', pct(m.hp / m.hpMax)); sty(R.hp, '--n', String(m.parts)); sty(R.armor.firstChild, 'width', pct(m.armor / 100)); sty(R.armor, 'visibility', m.armor > 0 ? '' : 'hidden');
+  R.hp.classList.toggle('low', m.hp < m.hpMax * .34); sty(R.hurt, '--low', String(m.alive ? Math.round(Math.max(0, 1 - m.hp / (m.hpMax * .4)) * 50) / 50 : 0));
   for (const [k] of KIT) { const n = R['k_' + k]; n.classList.toggle('none', !m[k]); n.classList.toggle('on', k === 'kits' ? m.heal > 0 : m.arm === k); put(n.lastChild, String(m[k])); }
   put(R.squad, s.squad.n ? (s.squad.kind === 'go' ? `${s.squad.n} בעמדה. Z: אליי` : `${s.squad.n} איתך. Z: שחרור`) : 'Z: לוחמים אחריי. X: שליחה לנקודה'); R.squad.classList.toggle('on', s.squad.n > 0);
-  R.doing.hidden = !m.heal; if (m.heal) { put(R.doing.firstChild, 'חובשים'); R.doing.lastChild.firstChild.style.width = m.heal * 100 + '%'; }
+  R.doing.hidden = !m.heal; if (m.heal) { put(R.doing.firstChild, 'חובשים'); sty(R.doing.lastChild.firstChild, 'width', pct(m.heal)); }
   put(R.mag, String(w.mag)); put(R.reserve, String(w.reserve)); put(R.wname, w.name); R.mag.classList.toggle('low', w.mag <= w.magSize * .25);
-  R.reload.style.visibility = w.reload ? '' : 'hidden'; R.reload.firstChild.style.width = w.reload * 100 + '%';
+  sty(R.reload, 'visibility', w.reload ? '' : 'hidden'); sty(R.reload.firstChild, 'width', pct(w.reload));
   for (const st of STREAKS) { const n = R['st_' + st.id], ready = m.ready.includes(st.id); n.classList.toggle('ready', ready); put(n.lastChild, ready ? '' : `${Math.min(m.streak, st.kills)}/${st.kills}`); }
-  // crosshair gap follows the real bullet spread
-  const gap = 4 + m.spread / (world.camera.fov * Math.PI / 360) * innerHeight / 2, hide = !m.alive || m.sprint || m.ads > .6;
-  R.ct.parentNode.style.opacity = hide ? 0 : 1;
-  R.ct.style.transform = `translateY(${-gap}px)`; R.cb.style.transform = `translateY(${gap}px)`; R.cl.style.transform = `translateX(${-gap}px)`; R.cr.style.transform = `translateX(${gap}px)`;
-  R.scope.hidden = !(w.optic && m.ads > .9); if (w.optic) R.scope.className = 'scope ' + w.optic;
   R.death.hidden = m.alive; root.classList.toggle('fallen', !m.alive);
   if (!m.alive) picker(m, s.round);
   if (s.phase === 'countdown') { const t = Math.max(1, Math.ceil(s.countdown)); if (R.banner._n !== t) { R.banner._n = t; banner(String(t), s.round ? `סבב ${s.round.n} מתחיל` : 'הקרב מתחיל'); } }
-  flags(s, world); tags(s, world); minimap(s, world.minimap);
   R.board.hidden = !showBoard; if (showBoard && (!R.board._t || performance.now() - R.board._t > 250)) { R.board._t = performance.now(); R.board.replaceChildren(scoreboard(s)); }
+}
+// What must follow the eye without delay
+function quick(s, world, w, m) {
+  // crosshair gap follows the real bullet spread
+  const gap = 4 + m.spread / (world.camera.fov * Math.PI / 360) * innerHeight / 2, hide = !m.alive || m.sprint || m.ads > .6;
+  sty(R.ct.parentNode, 'opacity', hide ? '0' : '1');
+  if (!hide) { const p = px(gap), n = px(-gap); sty(R.ct, 'transform', `translateY(${n})`); sty(R.cb, 'transform', `translateY(${p})`); sty(R.cl, 'transform', `translateX(${n})`); sty(R.cr, 'transform', `translateX(${p})`); }
+  R.scope.hidden = !(w.optic && m.ads > .9); if (w.optic && R.scope.className !== 'scope ' + w.optic) R.scope.className = 'scope ' + w.optic;
+  flags(s, world); tags(s, world);
 }
 // After dying: choose the weapon for the next life
 function picker(m, round) {
@@ -96,13 +105,14 @@ function picker(m, round) {
   put(R.back, `חזרה לקרב בעוד ${Math.max(1, Math.ceil(m.respawnIn))}` + (m.canDeploy ? '. רווח: חזרה עכשיו' : ''));
 }
 // Names above real players only, small and without a background. They fade near the crosshair so they never cover a target.
+const seen = new Set();
 function tags(s, world) {
-  const seen = new Set(), cx = innerWidth / 2, cy = innerHeight / 2;
+  seen.clear(); const cx = innerWidth / 2, cy = innerHeight / 2;
   for (const p of s.players) {
     if (!(p.tag || p.squad) || !s.me.alive) continue; proj.copy(p.pos); proj.y += 1.62 - p.low * .5; const d = proj.distanceTo(world.camera.position); proj.project(world.camera); if (proj.z > 1 || Math.abs(proj.x) > 1 || Math.abs(proj.y) > 1) continue;
     seen.add(p.id); let n = R.names.get(p.id); if (!n) { n = el('span'); R.names.set(p.id, n); R.tags.append(n); } put(n, p.squad ? '▼' : p.name); const cls = side(p.team) + (p.squad ? ' man' : ''); if (n.className !== cls) n.className = cls; n.hidden = false;
-    const x = (proj.x + 1) * cx, y = (1 - proj.y) * cy, near = Math.hypot(x - cx, y - cy); n.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
-    n.style.opacity = (near < 70 ? .3 : .9) * Math.max(.45, 1 - d / 90) * (s.me.ads > .5 ? .5 : 1);
+    const x = (proj.x + 1) * cx, y = (1 - proj.y) * cy, near = Math.hypot(x - cx, y - cy); sty(n, 'transform', `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`);
+    sty(n, 'opacity', ((near < 70 ? .3 : .9) * Math.max(.45, 1 - d / 90) * (s.me.ads > .5 ? .5 : 1)).toFixed(2));
   }
   for (const [id, n] of R.names) if (!seen.has(id)) n.hidden = true;
 }
@@ -111,15 +121,16 @@ function flags(s, world) {
   for (const f of s.flags) {
     const n = (R.flags[f.id] ??= (() => { const mk = () => el('div', { className: 'flag' }, el('b', {}, LETTER[f.id])); const o = { hud: mk(), pin: mk() }; o.dist = el('small'); o.pin.append(o.dist); R.flagrow.append(o.hud); R.world.append(o.pin); return o; })());
     const cls = 'flag ' + (f.owner ? side(f.owner) : '') + (f.contested ? ' contested' : '');
-    for (const x of [n.hud, n.pin]) { x.className = cls; x.style.setProperty('--p', f.progress); x.style.setProperty('--pc', f.by === s.me.team ? 'var(--ally)' : 'var(--foe)'); }
+    for (const x of [n.hud, n.pin]) { if (x.className !== cls) x.className = cls; sty(x, '--p', String(Math.round(f.progress * 100) / 100)); sty(x, '--pc', f.by === s.me.team ? 'var(--ally)' : 'var(--foe)'); }
     proj.copy(f.pos); proj.y += 2.4; proj.project(world.camera); const behind = proj.z > 1;
     const x = Math.min(.95, Math.max(.05, behind ? (proj.x > 0 ? .05 : .95) : proj.x / 2 + .5)), y = behind ? .6 : Math.min(.8, Math.max(.17, .5 - proj.y / 2));
-    n.pin.style.transform = `translate(${x * innerWidth}px,${y * innerHeight}px) translate(-50%,-50%)`; put(n.dist, Math.round(f.pos.distanceTo(s.me.pos)) + ' מ׳');
+    sty(n.pin, 'transform', `translate(${(x * innerWidth).toFixed(1)}px,${(y * innerHeight).toFixed(1)}px) translate(-50%,-50%)`); put(n.dist, Math.round(f.pos.distanceTo(s.me.pos)) + ' מ׳');
   }
 }
-const css = getComputedStyle(document.documentElement);
+const css = getComputedStyle(document.documentElement), tint = {}; let asked = null; // asking the browser for a colour is slow: only when the setting changed
 function minimap(s, mm) {
-  const c = R.map.getContext('2d'), S = 220, k = 3.4, { pos, yaw } = s.me, ally = css.getPropertyValue('--ally'), foe = css.getPropertyValue('--foe');
+  if (asked !== document.documentElement.dataset.enemy) { asked = document.documentElement.dataset.enemy; tint.ally = css.getPropertyValue('--ally'); tint.foe = css.getPropertyValue('--foe'); }
+  const c = R.map.getContext('2d'), S = 220, k = 3.4, { pos, yaw } = s.me, { ally, foe } = tint;
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#152024'; c.fillRect(0, 0, S, S); c.translate(S / 2, S * .6); c.rotate(yaw);
   c.save(); c.scale(k, k); c.translate(-pos.x, -pos.z); c.globalAlpha = .62; c.drawImage(mm.image, mm.minX, mm.minZ, mm.image.width / mm.scale, mm.image.height / mm.scale); c.restore();
   const at = p => { let x = (p.x - pos.x) * k, y = (p.z - pos.z) * k; const d = Math.hypot(x, y), max = 84; if (d > max) { x *= max / d; y *= max / d; } return [x, y]; };

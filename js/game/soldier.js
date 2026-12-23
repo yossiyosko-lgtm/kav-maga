@@ -5,11 +5,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { lit } from './light.js';
 import { rest, reloadPose, movePart } from './weaponanim.js';
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
-const { clamp, lerp, smoothstep } = THREE.MathUtils, X = V(1), Y = V(0, 1), TAU = Math.PI * 2;
-const euler = (x, y = 0, z = 0) => Q().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+// One pose takes hundreds of vectors that live for a moment. V, Q and clone() hand them out from a ring and use them again, so the browser has no garbage to clean in the middle of a fight.
+// Whatever has to stay longer than one calculation goes through keep().
+class Vec extends THREE.Vector3 { clone() { return V(this.x, this.y, this.z); } }
+class Quat extends THREE.Quaternion { clone() { return Q().copy(this); } }
+const RING = 4096, vs = Array.from({ length: RING }, () => new Vec()), qs = Array.from({ length: RING }, () => new Quat()); let vi = 0, qi = 0;
+const V = (x = 0, y = 0, z = 0) => { const v = vs[vi = (vi + 1) % RING]; v.x = x; v.y = y; v.z = z; return v; }, Q = () => qs[qi = (qi + 1) % RING].set(0, 0, 0, 1), keep = a => (a.isVector3 ? new Vec() : new Quat()).copy(a);
+const { clamp, lerp, smoothstep } = THREE.MathUtils, X = keep(V(1)), Y = keep(V(0, 1)), TAU = Math.PI * 2;
+const turned = new THREE.Euler(), euler = (x, y = 0, z = 0) => Q().setFromEuler(turned.set(x, y, z, 'YXZ'));
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
-const sphere = new THREE.Sphere(V(), 1.5); let template, maps = {}, REST = {}, LEN = {}, HAND = {}, blob;
+const sphere = new THREE.Sphere(keep(V()), 1.5), up = keep(V()); let template, maps = {}, REST = {}, OVER = {}, LEN = {}, HAND = {}, blob;
 
 // Cheap lit materials, shared by everybody who has the same colours. All people use the same pictures: a different tone costs no download.
 const made = new Map(), BRIGHT = { skin: 1.75, cloth: 1.35, gear: 1.35 };
@@ -19,21 +24,23 @@ function material(name, tint = 0xffffff) {
 }
 // The file stores positions as small whole numbers, for a short download. Graphics drivers on Windows are slow with that format, so it becomes plain numbers here.
 function unpack(g) { for (const n of ['position', 'normal']) { const a = g.attributes[n], f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(n, new THREE.BufferAttribute(f, 3)); } }
+const gunDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); // its own, because the one inside three.js would change program between bodies and weapons in every frame
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // seen only by the sun: a light copy of the body that throws the shadow
 const TONES = [0xffffff, 0xf6e9e0, 0xe2cabb, 0xc4a694, 0x93705d, 0xf0ddd0], DRESS = { a: [0xffffff, 0xf3efe4, 0xe6ead9], b: [0x8f9aa6, 0x86909a, 0x99a0a3] };
 export async function loadSoldier(progress) {
   const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb', progress); template = gltf.scene; template.updateMatrixWorld(true);
-  template.traverse(o => { if (o.isBone) REST[o.name] = o.getWorldPosition(V()); if (o.isMesh) { const n = o.material.name; unpack(o.geometry); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
+  template.traverse(o => { if (o.isBone) { REST[o.name] = keep(o.getWorldPosition(V())); OVER[o.name] = o.parent.isBone ? o.parent.name : null; } if (o.isMesh) { const n = o.material.name; unpack(o.geometry); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
   for (const s of 'LR') {
     LEN['arm' + s] = [REST['uarm' + s].distanceTo(REST['larm' + s]), REST['larm' + s].distanceTo(REST['hand' + s])];
     LEN['leg' + s] = [REST['uleg' + s].distanceTo(REST['lleg' + s]), REST['lleg' + s].distanceTo(REST['foot' + s])];
     const h = REST['hand' + s], a = REST['fing1' + s].clone().sub(h).normalize(), t = REST['index1' + s].clone().sub(REST['fing1' + s]); t.addScaledVector(a, -t.dot(a)).normalize();
-    const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a, t, n, inv: basis(a, t).invert() };
+    const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
   }
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 }
-function basis(a, t) { const m = new THREE.Matrix4(), z = V().crossVectors(a, t); return Q().setFromRotationMatrix(m.makeBasis(a, t, z)); }
+const frame = new THREE.Matrix4();
+function basis(a, t) { const m = frame, z = V().crossVectors(a, t); return Q().setFromRotationMatrix(m.makeBasis(a, t, z)); }
 function ortho(a, t) { a = a.clone().normalize(); t = t.clone().addScaledVector(a, -t.dot(a)).normalize(); return basis(a, t); }
 // Middle joint of a two-bone chain. pole = the direction the joint bends towards.
 function bend(root, target, [l1, l2], pole) {
@@ -41,17 +48,27 @@ function bend(root, target, [l1, l2], pole) {
   const c = clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1), p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
   return root.clone().addScaledVector(d, l1 * c).addScaledVector(p, l1 * Math.sqrt(1 - c * c));
 }
+// R and P hold the turn and the place of every bone, measured from the person and not from the bone above it. That is also what the graphics card needs, so they go straight into its table
+// (skeleton.update), only when the pose really changed. The thirty bone objects of three.js stay out of the scene: walking through them for twelve people cost more than the animation itself.
 class Rig {
   constructor(meshes) {
-    this.group = new THREE.Group(); this.model = clone(template); this.model.rotation.y = Math.PI; this.group.add(this.model); this.b = {}; this.P = {}; this.R = {}; this.mesh = { near: [], far: [] };
-    this.model.traverse(o => { if (o.isBone) { this.b[o.name] = o; this.R[o.name] = Q(); this.P[o.name] = REST[o.name].clone(); } });
+    this.group = new THREE.Group(); this.model = clone(template); this.model.rotation.y = Math.PI; this.group.add(this.model); this.P = {}; this.R = {}; this.mesh = { near: [], far: [] };
+    const roots = []; this.model.traverse(o => { if (o.isBone) { if (!o.parent.isBone) roots.push(o); this.R[o.name] = keep(Q()); this.P[o.name] = keep(REST[o.name]); } });
     const drop = []; this.model.traverse(o => { if (!o.isMesh) return; if (o.name === 'mesh_shadow' && !meshes) { this.caster = o; o.visible = false; return; } const far = o.name.startsWith('mesh_lod'), k = o.name.replace('mesh_', '').replace('lod_', ''); if (meshes && (far || !meshes.includes(k))) return drop.push(o); this.mesh[far ? 'far' : 'near'].push(o); }); drop.forEach(o => o.removeFromParent());
-    const parts = [...this.mesh.near, ...this.mesh.far, ...(this.caster ? [this.caster] : [])]; for (const o of parts) if (o.skeleton !== parts[0].skeleton) o.bind(parts[0].skeleton, o.bindMatrix); // one skeleton upload per character
+    const parts = [...this.mesh.near, ...this.mesh.far, ...(this.caster ? [this.caster] : [])]; const { skeleton } = parts[0], order = skeleton.bones.map((b, i) => ({ r: this.R[b.name], p: this.P[b.name], e: skeleton.boneInverses[i].elements })); // one table per character
+    for (const o of parts) { o.skeleton = skeleton; o.bindMode = THREE.DetachedBindMode; o.bindMatrix.identity(); o.bindMatrixInverse.identity(); this.model.add(o); o.matrix.identity(); o.matrixAutoUpdate = false; o.updateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld; } for (const o of roots) o.removeFromParent();
+    this.moved = true; skeleton.update = () => {
+      if (!this.moved) return; this.moved = false; const out = skeleton.boneMatrices; let k = 0;
+      for (const { r, p, e } of order) {
+        const x = r._x, y = r._y, z = r._z, w = r._w, a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - w * z), c = 2 * (x * z + w * y), d = 2 * (x * y + w * z), f = 1 - 2 * (x * x + z * z), g = 2 * (y * z - w * x), h = 2 * (x * z - w * y), i = 2 * (y * z + w * x), j = 1 - 2 * (x * x + y * y);
+        for (let n = 0; n < 16; n += 4, k += 4) { const u = e[n], v = e[n + 1], t = e[n + 2]; out[k] = a * u + b * v + c * t; out[k + 1] = d * u + f * v + g * t; out[k + 2] = h * u + i * v + j * t; out[k + 3] = 0; } out[k - 4] += p.x; out[k - 3] += p.y; out[k - 2] += p.z; out[k - 1] = 1;
+      } if (skeleton.boneTexture) skeleton.boneTexture.needsUpdate = true;
+    };
   }
   // World (model-space) rotation of a bone; position follows from its parent.
-  set(n, q) { this.R[n].copy(q); const p = this.b[n].parent; if (p?.isBone) this.P[n].copy(REST[n]).sub(REST[p.name]).applyQuaternion(this.R[p.name]).add(this.P[p.name]); return this; }
-  dir(n, child, d, twistFrom) { const base = this.R[twistFrom ?? this.b[n].parent.name], rest = REST[child].clone().sub(REST[n]).normalize(), loc = d.clone().normalize().applyQuaternion(base.clone().invert()); this.set(n, base.clone().multiply(Q().setFromUnitVectors(rest, loc))); }
-  flush() { for (const n in this.b) { const o = this.b[n], p = o.parent; if (p?.isBone) o.quaternion.copy(this.R[p.name]).invert().multiply(this.R[n]); else { o.quaternion.copy(this.R[n]); o.position.copy(this.P[n]); } } }
+  set(n, q) { this.R[n].copy(q); const p = OVER[n]; if (p) this.P[n].copy(REST[n]).sub(REST[p]).applyQuaternion(this.R[p]).add(this.P[p]); return this; }
+  dir(n, child, d, twistFrom) { const base = this.R[twistFrom ?? OVER[n]], rest = REST[child].clone().sub(REST[n]).normalize(), loc = d.clone().normalize().applyQuaternion(base.clone().invert()); this.set(n, base.clone().multiply(Q().setFromUnitVectors(rest, loc))); }
+  flush() { this.moved = true; }
   // Grip: palm centre reaches `at`, fingers along `a`, thumb side along `t`.
   arm(s, at, a, t, pole, curl = 1) {
     const H = HAND[s], q = ortho(a, t).multiply(H.inv), A = H.a.clone().applyQuaternion(q), N = H.n.clone().applyQuaternion(q), wrist = at.clone().addScaledVector(A, -.085).addScaledVector(N, -.028);
@@ -64,23 +81,28 @@ class Rig {
 }
 
 export class Soldier extends Rig {
+  static lazy = 0; // a slow processor: poses further away are worked out less often
   // look: { team, seed }. The seed decides the face, so every player sees the same person without sending anything.
   constructor(color, weapon, look = {}) {
-    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = this.ln = 0; this.flinch = V(); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
+    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = this.ln = 0; this.flinch = keep(V()); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
     const h = Math.imul((look.seed ?? 0) + 11, 2654435761) >>> 0, any = (n, k) => (h >>> k) % n, kit = any(4, 5), dress = DRESS[look.team] ?? DRESS.a, cloth = dress[any(3, 9)], wear = { wrap: kit === 1 || kit === 2, glasses: kit === 2 || kit === 3 }; // bare face, face wrap, both, glasses
     for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
   }
   detail(dist) { const far = dist > 7.5; for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
-  // Skip drawing when outside the camera's view.
-  cull(frustum, root) { sphere.center.copy(this.rag ? this.rag.p.hips.x : this.group.position); if (!this.rag) sphere.center.y += .95; const seen = frustum.intersectsSphere(sphere); if (seen !== !!this.group.parent) seen ? root.add(this.group) : this.group.removeFromParent(); this.seen = seen; }
-  take(weapon) { this.weapon?.removeFromParent(); this.weapon = weapon; if (weapon.userData.parts) weapon.userData.parts.body.castShadow = true; this.model.add(weapon); }
+  // Skip drawing whoever is outside the camera's view or behind walls.
+  get at() { return this.rag ? this.rag.p.hips.x : this.group.position; }
+  cull(frustum, root, world, dt) {
+    sphere.center.copy(this.at); if (!this.rag) sphere.center.y += .95; let seen = frustum.intersectsSphere(sphere);
+    if (seen && world.opaque) { this.turns = (this.turns ?? 0) + 1; const eye = world.camera.position, behind = this.rag ? !Object.values(this.rag.p).some(q => world.clear(eye, up.copy(q.x).setY(q.x.y + .1))) : world.hidden(this.at, this.group.rotation.y, this.turns); this.lost = behind ? (this.lost ?? 1) + dt : 0; if (this.lost > .25) seen = false; } // a moment of grace, against flicker
+    if (seen !== !!this.group.parent) seen ? root.add(this.group) : this.group.removeFromParent(); this.seen = seen; }
+  take(weapon) { this.weapon?.removeFromParent(); this.weapon = weapon; if (weapon.userData.parts) { const { body } = weapon.userData.parts; body.castShadow = true; body.customDepthMaterial = gunDepth; } this.model.add(weapon); }
   shot() { this.kick = 1; }
   hit(dir, power) { this.flinch.addScaledVector(dir.clone().applyAxisAngle(Y, -this.group.rotation.y + Math.PI), power); }
   // s: { feet, yaw, pitch, vel, ground, crouch, slide, engaged, sprint, reload }
   pose(s, dt, dist = 0) {
     // Far or unseen characters refresh their bones less often; position and hit zones still move every frame.
-    this.owed = (this.owed || 0) + dt; const every = this.rag || !this.zones.length ? 1 : this.seen === false ? 3 : dist > 16 ? 2 : 1;
+    this.owed = (this.owed || 0) + dt; const lazy = Soldier.lazy, every = this.rag || !this.zones.length ? 1 : this.seen === false ? 3 + lazy : dist > 16 ? 2 + (lazy >> 1) : dist > 7.5 && lazy ? 2 : 1;
     if ((this.tick = (this.tick || 0) + 1) % every) { const d = s.feet.clone().sub(this.group.position); this.group.position.copy(s.feet); for (const z of this.zones) { z.a.add(d); z.b.add(d); } this.head.add(d); return; }
     dt = Math.min(.1, this.owed); this.owed = 0;
     this.rag = null; this.shadow.visible = true; this.group.position.copy(s.feet); this.group.rotation.y = s.yaw;
@@ -126,21 +148,21 @@ export class Soldier extends Rig {
   hands(weapon, act) { grip(this, weapon, act, V(-.75, -1, -.15), V(.55, -1, -.1)); }
   // Hit zones in world space, taken from the pose that was actually drawn.
   measure() {
-    const m = this.model.matrixWorld, p = (n, x = 0, y = 0, z = 0) => V(x, y, z).applyQuaternion(this.R[n]).add(this.P[n]).applyMatrix4(m), z = (zone, a, b, r) => ({ zone, a, b, r }); this.head = p('head', 0, .09, .04);
-    this.zones = [z('head', p('head', 0, .05, .045), p('head', 0, .13, .035), .118), z('chest', p('spine1'), p('chest', 0, .2, .01), .175), z('body', p('hips', 0, -.03, 0), p('spine1'), .165)];
-    for (const s of 'LR') this.zones.push(z('limb', p('uarm' + s), p('larm' + s), .07), z('limb', p('larm' + s), p('hand' + s), .06), z('limb', p('uleg' + s), p('lleg' + s), .095), z('limb', p('lleg' + s), p('foot' + s), .075));
+    const m = this.model.matrixWorld, put = (out, n, x = 0, y = 0, z = 0) => out.set(x, y, z).applyQuaternion(this.R[n]).add(this.P[n]).applyMatrix4(m);
+    if (!this.areas) { const z = (zone, r, from, to) => ({ zone, r, from, to, a: keep(V()), b: keep(V()) }); this.head = keep(V()); this.areas = [z('head', .118, ['head', 0, .05, .045], ['head', 0, .13, .035]), z('chest', .175, ['spine1'], ['chest', 0, .2, .01]), z('body', .165, ['hips', 0, -.03, 0], ['spine1'])]; for (const s of 'LR') this.areas.push(z('limb', .07, ['uarm' + s], ['larm' + s]), z('limb', .06, ['larm' + s], ['hand' + s]), z('limb', .095, ['uleg' + s], ['lleg' + s]), z('limb', .075, ['lleg' + s], ['foot' + s])); }
+    for (const z of this.areas) { put(z.a, ...z.from); put(z.b, ...z.to); } put(this.head, 'head', 0, .09, .04); this.zones = this.areas;
   }
-  muzzle() { return this.weapon.localToWorld(V(0, .01, this.weapon.userData.muzzle)); }
+  muzzle() { return this.weapon.localToWorld(new THREE.Vector3(0, .01, this.weapon.userData.muzzle)); }
 
   // --- verlet ragdoll ---
   die(vel, push, at, floorAt) {
     const m = this.model.matrixWorld, names = ['hips', 'neck', 'head', 'uarmL', 'uarmR', 'larmL', 'larmR', 'handL', 'handR', 'ulegL', 'ulegR', 'llegL', 'llegR', 'footL', 'footR'], p = {};
-    for (const n of names) { const pos = (n === 'head' ? V(0, .1, .02).applyQuaternion(this.R.head).add(this.P.head) : this.P[n].clone()).applyMatrix4(m), near = Math.exp(-((pos.distanceTo(at ?? pos) / .3) ** 2)), v = vel.clone().multiplyScalar(.8).addScaledVector(push, .5 + 2.2 * near); if (/lleg/.test(n)) v.addScaledVector(V(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y)), 1.1); p[n] = { x: pos, o: pos.clone().addScaledVector(v, -1 / 60), r: n === 'head' ? .11 : n === 'hips' || n === 'neck' || n.startsWith('uarm') ? .12 : .06, f: floorAt(pos) }; }
+    for (const n of names) { const pos = (n === 'head' ? V(0, .1, .02).applyQuaternion(this.R.head).add(this.P.head) : this.P[n].clone()).applyMatrix4(m), near = Math.exp(-((pos.distanceTo(at ?? pos) / .3) ** 2)), v = vel.clone().multiplyScalar(.8).addScaledVector(push, .5 + 2.2 * near); if (/lleg/.test(n)) v.addScaledVector(V(-Math.sin(this.group.rotation.y), 0, -Math.cos(this.group.rotation.y)), 1.1); p[n] = { x: keep(pos), o: keep(pos.clone().addScaledVector(v, -1 / 60)), r: n === 'head' ? .11 : n === 'hips' || n === 'neck' || n.startsWith('uarm') ? .12 : .06, f: floorAt(pos) }; }
     const link = (a, b, k = 1, min = 0) => ({ a: p[a], b: p[b], d: p[a].x.distanceTo(p[b].x), k, min }), L = [];
     for (const [a, b] of [['hips', 'neck'], ['neck', 'head'], ['neck', 'uarmL'], ['neck', 'uarmR'], ['uarmL', 'uarmR'], ['hips', 'ulegL'], ['hips', 'ulegR'], ['ulegL', 'ulegR'], ['uarmL', 'ulegL'], ['uarmR', 'ulegR'], ['uarmL', 'ulegR'], ['uarmR', 'ulegL'], ['hips', 'uarmL'], ['hips', 'uarmR'], ['head', 'uarmL'], ['head', 'uarmR']]) L.push(link(a, b));
     for (const s of 'LR') { L.push(link('uarm' + s, 'larm' + s), link('larm' + s, 'hand' + s), link('uleg' + s, 'lleg' + s), link('lleg' + s, 'foot' + s)); L.push({ ...link('uarm' + s, 'hand' + s), min: .24 }, { ...link('uleg' + s, 'foot' + s), min: .42 }, { ...link('hand' + s, 'hips'), min: .2 }); } L.push({ ...link('llegL', 'llegR'), min: .16 }, { ...link('footL', 'footR'), min: .14 });
     this.rag = { p, L, acc: 0, age: 0, floorAt }; this.shadow.visible = false; this.zones = [];
-    const wq = this.weapon.getWorldQuaternion(Q()); this.drop = { pos: this.weapon.getWorldPosition(V()), q: wq, v: vel.clone().multiplyScalar(.5).addScaledVector(push, .4).add(V(0, .6, 0)), spin: 1 };
+    const wq = this.weapon.getWorldQuaternion(Q()); this.drop = { pos: keep(this.weapon.getWorldPosition(V())), q: keep(wq), v: vel.clone().multiplyScalar(.5).addScaledVector(push, .4).add(V(0, .6, 0)), spin: 1 };
   }
   fall(dt) {
     const g = this.rag; if (!g || g.age > 2.2) return; g.acc = Math.min(.05, g.acc + dt); g.age += dt; const P = Object.values(g.p);
@@ -161,7 +183,7 @@ export class Soldier extends Rig {
     this.weapon.position.copy(this.drop.pos); this.weapon.quaternion.copy(this.drop.q); this.flush();
   }
 }
-function basis2(lat, up) { const z = V().crossVectors(lat, up).normalize(), u = V().crossVectors(z, lat).normalize(); return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(lat, u, z)); }
+function basis2(lat, up) { const z = V().crossVectors(lat, up).normalize(), u = V().crossVectors(z, lat).normalize(); return Q().setFromRotationMatrix(frame.makeBasis(lat, u, z)); }
 // Puts both hands on the weapon. The weapon is in the rig's model space, barrel along its local -Z.
 function grip(rig, weapon, p, poleR, poleL) {
   const w = weapon.userData, q = weapon.quaternion, at = (x, y, z) => V(x, y, z).multiply(weapon.scale).applyQuaternion(q).add(weapon.position), d = (x, y, z) => V(x, y, z).applyQuaternion(q);
@@ -172,7 +194,7 @@ function grip(rig, weapon, p, poleR, poleL) {
 
 // First-person arms: same sleeves and gloves, shoulders fixed just outside the view.
 export class Arms extends Rig {
-  constructor() { super(['sleeves', 'gloves']); this.group.scale.setScalar(.8); this.group.position.set(0, -1.44, -.12); this.tmp = new THREE.Object3D(); for (const n of ['hips', 'spine', 'spine1', 'chest', 'neck', 'head', 'clavL', 'clavR']) this.set(n, Q()); const reach = V(-.1, -.06, .3); this.P.clavL.add(reach); this.b.clavL.position.add(reach); } // left shoulder forward, so the hand reaches the fore-end
+  constructor() { super(['sleeves', 'gloves']); this.group.scale.setScalar(.8); this.group.position.set(0, -1.44, -.12); this.tmp = new THREE.Object3D(); for (const n of ['hips', 'spine', 'spine1', 'chest', 'neck', 'head', 'clavL', 'clavR']) this.set(n, Q()); const reach = V(-.1, -.06, .3); this.P.clavL.add(reach); } // left shoulder forward, so the hand reaches the fore-end
   update(gunRoot, gun, act) {
     // gun transform in camera space -> rig model space
     const t = this.tmp, s = this.group.scale.x, turn = Q().setFromAxisAngle(Y, Math.PI); t.userData = gun.userData; t.quaternion.copy(turn).multiply(gunRoot.quaternion); t.position.copy(gunRoot.position).sub(this.group.position).divideScalar(s).applyQuaternion(turn); t.scale.copy(gunRoot.scale).divideScalar(s);
