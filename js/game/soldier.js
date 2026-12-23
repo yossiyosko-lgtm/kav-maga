@@ -66,7 +66,7 @@ class Rig {
 export class Soldier extends Rig {
   // look: { team, seed }. The seed decides the face, so every player sees the same person without sending anything.
   constructor(color, weapon, look = {}) {
-    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = 0; this.flinch = V(); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
+    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = this.ln = 0; this.flinch = V(); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
     const h = Math.imul((look.seed ?? 0) + 11, 2654435761) >>> 0, any = (n, k) => (h >>> k) % n, kit = any(4, 5), dress = DRESS[look.team] ?? DRESS.a, cloth = dress[any(3, 9)], wear = { wrap: kit === 1 || kit === 2, glasses: kit === 2 || kit === 3 }; // bare face, face wrap, both, glasses
     for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
@@ -86,12 +86,12 @@ export class Soldier extends Rig {
     this.rag = null; this.shadow.visible = true; this.group.position.copy(s.feet); this.group.rotation.y = s.yaw;
     const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw), f = -s.vel.x * sy - s.vel.z * cy, l = -s.vel.x * cy + s.vel.z * sy; // forward / left speed
     this.vf = damp(this.vf, f, 12, dt); this.vs = damp(this.vs, l, 12, dt); const v = Math.hypot(this.vf, this.vs), mv = smoothstep(v, .15, 1.2), run = clamp(v / 7, 0, 1);
-    this.air = damp(this.air, s.ground ? 0 : 1, 10, dt); this.cr = damp(this.cr, s.crouch || 0, 12, dt); this.sl = damp(this.sl, s.slide ? 1 : 0, 14, dt); this.ready = damp(this.ready, s.engaged ? 1 : s.sprint ? -1 : 0, 9, dt); this.kick = damp(this.kick, 0, 18, dt); this.flinch.multiplyScalar(Math.exp(-7 * dt)); this.t = (this.t ?? Math.random() * 9) + dt;
+    this.air = damp(this.air, s.ground ? 0 : 1, 10, dt); this.cr = damp(this.cr, s.crouch || 0, 12, dt); this.sl = damp(this.sl, s.slide ? 1 : 0, 14, dt); this.ln = damp(this.ln, s.lean || 0, 16, dt); this.ready = damp(this.ready, s.engaged ? 1 : s.sprint ? -1 : 0, 9, dt); this.kick = damp(this.kick, 0, 18, dt); this.flinch.multiplyScalar(Math.exp(-7 * dt)); this.t = (this.t ?? Math.random() * 9) + dt;
     const cycle = lerp(1.15, 2.9, run) * (1 - this.cr * .25), stance = lerp(.62, .4, run); const before = Math.floor(this.phase * 2); this.phase += v * dt / cycle; if (Math.floor(this.phase * 2) !== before && mv > .5 && s.ground) this.steps++;
     const dx = v > .01 ? this.vs / v : 0, dz = v > .01 ? this.vf / v : 1, back = this.vf < -.3 ? -1 : 1, hipYaw = mv * clamp(Math.atan2(dx * back, Math.abs(dz) + .15), -.8, .8) * (1 - this.sl), breath = Math.sin(this.t * 1.7) * .012;
     const bob = Math.cos(this.phase * TAU * 2) * lerp(.012, .035, run) * mv, y = REST.hips.y - .035 - mv * lerp(.02, .06, run) - this.cr * .36 - this.sl * .22 + bob + this.air * .04;
     const idle = (1 - mv) * (1 - this.sl), lookout = idle * (1 - clamp(this.ready, 0, 1)), shift = Math.sin(this.t * .43) * .022 * idle, glance = lookout * (Math.sin(this.t * .61) * .35 + Math.sin(this.t * 1.37 + 2) * .16);
-    this.P.hips.set(Math.sin(this.phase * TAU) * .018 * mv + shift, y - Math.abs(shift) * .25, -this.cr * .06 - this.sl * .1);
+    this.P.hips.set(Math.sin(this.phase * TAU) * .018 * mv + shift - this.ln * .2, y - Math.abs(shift) * .25 - Math.abs(this.ln) * .03, -this.cr * .06 - this.sl * .1);
     const lean = (run * .16 * dz + this.cr * .22) * (1 - this.sl) - this.sl * .5, fx = this.flinch.x, fz = this.flinch.z;
     this.set('hips', euler(lean * .5 + fz * .15, hipYaw + Math.sin(this.phase * TAU) * .09 * mv, Math.sin(this.phase * TAU) * .035 * mv - shift * 1.4));
     for (const [side, off] of [['L', 0], ['R', .5]]) {
@@ -107,12 +107,12 @@ export class Soldier extends Rig {
     }
     // Upper body: stays on the aim direction whatever the legs do
     const pitch = s.pitch * .85, blade = -.34 * (.5 + .5 * Math.max(0, this.ready)), sway = Math.sin(this.phase * TAU) * .10 * mv * run;
-    const up = (k, extra = 0) => euler(lean * (.5 + k * .4) - pitch * k * .75 + breath + fz * k * .5 - this.kick * .03 * k + extra, lerp(hipYaw, blade - sway, k), -fx * k * .4 + this.sl * .1);
-    this.set('spine', up(.25)); this.set('spine1', up(.55)); this.set('chest', up(1)); this.set('neck', euler(-pitch * .6 + lean * .4, blade * .4, fx * .1)); this.set('head', euler(-pitch * .9 + .06 + .1 * Math.max(0, this.ready) - fz * .2, -.05 + glance, .17 * Math.max(0, this.ready) - shift));
+    const up = (k, extra = 0) => euler(lean * (.5 + k * .4) - pitch * k * .75 + breath + fz * k * .5 - this.kick * .03 * k + extra, lerp(hipYaw, blade - sway, k), -fx * k * .4 + this.sl * .1 + this.ln * (.26 + k * .36));
+    this.set('spine', up(.25)); this.set('spine1', up(.55)); this.set('chest', up(1)); this.set('neck', euler(-pitch * .6 + lean * .4, blade * .4, fx * .1)); this.set('head', euler(-pitch * .9 + .06 + .1 * Math.max(0, this.ready) - fz * .2, -.05 + glance, .17 * Math.max(0, this.ready) - shift + this.ln * .3));
     this.set('clavL', this.R.chest); this.set('clavR', this.R.chest);
     const w = this.weapon.userData, r = this.ready, down = clamp(1 - Math.abs(r) * (r > 0 ? 1 : 0), 0, 1);
     const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready), .115).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);
-    const aim = euler(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, down * .35 + (r < 0 ? -r * .45 : 0), 0); // muzzle lowered when nobody is around
+    const aim = euler(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, down * .35 + (r < 0 ? -r * .45 : 0), this.ln * .2); // muzzle lowered when nobody is around
     const fwd = V(0, 0, 1).applyQuaternion(aim); this.weapon.position.copy(pocket).addScaledVector(fwd, w.butt - this.kick * .035).add(V(0, -.02 - down * .05, 0)); this.weapon.quaternion.copy(aim).multiply(Q().setFromAxisAngle(Y, Math.PI));
     const act = s.reload ? reloadPose(w, s.reload, s.empty) : rest(w); movePart(this.weapon, act); this.tilt = damp(this.tilt ?? 0, act.tilt, 12, dt); this.weapon.quaternion.multiply(euler(this.tilt * .25, this.tilt * .25, -this.tilt * .3)); this.hands(this.weapon, act); this.flush(); this.model.updateWorldMatrix(true, false); this.measure();
   }

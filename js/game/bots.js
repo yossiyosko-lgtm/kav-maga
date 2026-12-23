@@ -1,6 +1,7 @@
 // Bot brains. Bots only know what they saw, heard, felt or were told by a teammate.
 // They see only forwards, like a player's screen: nothing behind them, nothing behind a wall, and they fire only at someone in view at that moment.
 // Bullets leave along the direction the bot is really facing: skill changes aim, never damage.
+import { room } from './cover.js';
 import * as THREE from 'three';
 import { play } from '../core/audio.js';
 import { shotNews } from '../net/sync.js';
@@ -24,7 +25,7 @@ export class Bots {
   }
   get skill() { return SKILL[this.m.difficulty] ?? SKILL.normal; }
   reset(p) {
-    p.foe = null; p.pitch = 0; p.low = 0; p.crouching = false; p.alert = false; p.reload = 0; p.guns[0].mag = p.guns[0].w.mag; p.guns[0].reserve = p.guns[0].w.start;
+    p.foe = null; p.pitch = 0; p.low = 0; p.lean = 0; p.crouching = false; p.alert = false; p.reload = 0; p.guns[0].mag = p.guns[0].w.mag; p.guns[0].reserve = p.guns[0].w.start;
     p.brain = { nerve: p.brain?.nerve ?? rnd(.25, .95), seed: rnd(0, 6), mem: new Map(), mode: 'go', think: rnd(0, .2), path: null, pi: 0, way: null, side: Math.random() < .5 ? -1 : 1, sideAt: 0, ex: 0, ey: 0, tx: 0, ty: 0, errAt: 0, seen: 0, burst: 0, next: 0, waitTo: 0, stuck: 0, still: 0, lost: 0, near: 0, nearAt: 0, glance: 0, glanceAt: 0, jump: false, news: [], vis: null, visAt: -9, mark: null, gap: null, gapAt: -9 };
   }
   // --- senses ---
@@ -101,6 +102,9 @@ export class Bots {
     if (wish.lengthSq() > 1) wish.normalize();
     // stuck: hop, then plan again around the spot
     if (speed > 2 && b.path) { if (Math.hypot(p.vel.x, p.vel.z) < speed * .3) b.still += dt; else b.still = Math.max(0, b.still - dt * 2); if (b.still > .45) { b.still = 0; b.stuck++; b.jump = true; b.avoid = { x: here.x + wish.x * .5, z: here.z + wish.z * .5, t: m.now }; if (b.stuck > 1) { b.stuck = 0; b.path = null; b.mode = 'go'; b.goal = null; b.think = 0; } } }
+    // lean around a corner instead of stepping out, when that is enough to see the place
+    if (m.now > (b.leanAt ?? 0)) { b.leanAt = m.now + rnd(.2, .35); b.lean = 0; const at = foe ? m.eye(foe) : b.know?.clone(); if (at && speed < 3.6 && p.ground && !p.reload && Math.abs(wrap(yawTo(here, at) - p.yaw)) < .7) { if (!foe) at.y += 1; if (!m.world.clear(m.eye(p, 0), at)) for (const s of [b.side, -b.side]) { const l = room(m.world, m.eye(p, 0), p.yaw, s); if (Math.abs(l) > .5 && m.world.clear(m.eye(p, l), at)) { b.lean = l; break; } } } }
+    p.lean = (p.lean || 0) + ((b.lean || 0) - (p.lean || 0)) * (1 - Math.exp(-8 * dt)); if (b.lean && !b.path) speed = 0;
     const jump = b.jump && p.ground; if (jump) b.jump = false; m.move(p, wish, speed, dt, jump); if (!p.alive) return;
     if (speed > 5.5 && Math.random() < dt * 2) this.noise(p, 9);
     this.aim(p, foe, dt, w);
@@ -133,13 +137,13 @@ export class Bots {
     g.mag--; b.burst--; b.next = m.now + 60 / w.rpm + (b.burst <= 0 ? skill.rest * rnd(.7, 1.4) * (d < 9 ? .5 : 1) : 0); p.seenUntil = m.now + 1.5; p.shield = 0; b.high = Math.random() < skill.head ? true : Math.random() < .3 ? false : b.high;
     const e = m.eye(p), r = Math.sqrt(Math.random()) * (w.adsSpread * 1.5 + .003), a = Math.random() * 6.283, y = p.yaw + Math.cos(a) * r, x = p.pitch + Math.sin(a) * r, dir = V(-Math.sin(y) * Math.cos(x), Math.sin(x), -Math.cos(y) * Math.cos(x));
     const h = m.shoot(p, e, dir, w), tip = m.barrel(e, p.body.muzzle()); p.body.shot(); m.fx.flash(tip); m.fx.tracer(tip, h.point); m.net?.fastAll(shotNews(p, [h.point], w)); b.ey += w.recoil * .5; this.noise(p, 38);
-    const me = m.me; if (foe === me && h.dist > e.distanceTo(m.eye(me)) + 1) { const to = m.eye(me).sub(e), miss = to.clone().addScaledVector(dir, -to.dot(dir)).length(); if (miss < 1.1) play('whiz'); }
+    const me = m.me; if (foe === me && h.dist > e.distanceTo(m.eye(me)) + 1) { const to = m.eye(me).sub(e), miss = to.clone().addScaledVector(dir, -to.dot(dir)).length(); if (miss < 1.1) m.missed(); }
     play('shot', clamp(.6 - p.cap.start.distanceTo(me.cap.start) / 80, 0, .5));
   }
   decide(p, gap) {
     const { m, nav, skill } = this, b = p.brain, g = p.guns[0], w = g.w, here = p.cap.start, now = m.now; b.node = nav.at(m.feet(p)); for (const n of b.news) if (n.at <= now) this.learn(p, n.foe, n.pos, n.sure); b.news = b.news.filter(n => n.at > now);
     const was = p.foe?.alive ? p.foe : null, foe = this.look(p, gap); p.foe = foe; if (foe && foe !== was) { b.vis = this.sees(p, foe); b.visAt = now; b.mark = null; b.last = undefined; b.seen = 0; b.errAt = 0; b.burst = 0; b.high = Math.random() < skill.head; b.next = Math.max(b.next, now + .06); p.crouching = Math.random() < .28 && flat(here, foe.cap.start) > 10; b.sideAt = now + rnd(.3, .9); }
-    const k = foe ? { foe, pos: foe.cap.start, t: now } : this.threat(p); p.alert = !!foe || (k && now - k.t < 4 && flat(here, k.pos) < 32); b.watch = k && (now - k.t < 5) && flat(here, k.pos) < 38 ? (foe ? k.pos : this.peek(p, k.pos)) : null; if (!foe && b.odd) { b.watch = b.odd; b.glanceTo = 0; }
+    const k = foe ? { foe, pos: foe.cap.start, t: now } : this.threat(p); b.know = k && now - k.t < 6 ? k.pos : null; p.alert = !!foe || (k && now - k.t < 4 && flat(here, k.pos) < 32); b.watch = k && (now - k.t < 5) && flat(here, k.pos) < 38 ? (foe ? k.pos : this.peek(p, k.pos)) : null; if (!foe && b.odd) { b.watch = b.odd; b.glanceTo = 0; }
     if (!foe && !p.reload && g.reserve && g.mag < w.mag * (p.alert ? .35 : .8)) p.reload = w.reload;
     const smart = Math.random() < skill.wits, weak = p.hp < 28 + (1 - b.nerve) * 34, dry = p.reload > .5 || g.mag === 0;
     if (b.mode === 'cover') {

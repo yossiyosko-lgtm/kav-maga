@@ -19,7 +19,7 @@ Test in a separate room with `?room=anything`, never in the open one.
 ## Ownership
 | Area | Owner |
 |---|---|
-| index.html, css/, js/ui/, js/main.js, js/game/world.js, js/game/solid.js, js/game/models.js, js/game/soldier.js, js/game/light.js, js/game/effects.js, js/game/nav.js, js/game/bots.js, js/game/range.js, js/game/viewmodel.js, js/game/weaponanim.js, js/game/drops.js, js/core/attachments.js, js/core/announcer.js, js/net/, assets/voice/, serve.py, art/, assets/soldier.glb, character.html | Claude |
+| index.html, css/, js/ui/, js/main.js, js/game/world.js, js/game/solid.js, js/game/cover.js, js/game/models.js, js/game/soldier.js, js/game/light.js, js/game/effects.js, js/game/nav.js, js/game/bots.js, js/game/range.js, js/game/viewmodel.js, js/game/weaponanim.js, js/game/drops.js, js/core/attachments.js, js/core/announcer.js, js/net/, assets/voice/, serve.py, art/, assets/soldier.glb, character.html | Claude |
 | server/, js/sim/ (new), tools/ (new), balance values in js/core/weapons.js, js/core/audio.js, assets/audio/ | Astra |
 | js/game/match.js | Claude until task 1 in docs/TASKS-ASTRA.md starts, then Astra |
 | docs/CONTRACT.md | Shared: change it only together with the code on both sides, and tell the user |

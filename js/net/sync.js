@@ -16,24 +16,24 @@ export const cleanGuns = g => (Array.isArray(g) ? g : []).slice(0, 2).filter(x =
 function bits(M, p) {
   const me = p === M.me; return (p.ground ? G : 0) | (p.sprint ? RUN : 0) | ((me ? p.ads > .2 || M.now - p.lastShot < 2 : p.engaged) ? AIM : 0) | (p.reload > 0 || p.loading ? LOAD : 0) | (p.slide > 0 || p.sliding ? SLIDE : 0) | (p.alive ? ALIVE : 0) | (M.now < p.seenUntil ? SEEN : 0) | (M.now < p.shield ? SAFE : 0);
 }
-const pack = (M, p) => [p.n, ...vec(p.cap.start), c3(wrap(p.yaw)), c3(p.pitch ?? 0), c2(p.low), bits(M, p), p.slot, Math.ceil(p.hp), Math.round(p.armor)];
-// The state of everybody as bytes: about 14 per player, a quarter of the same thing as text. This is nearly all of the traffic, so it decides who can play on a weak line.
+const pack = (M, p) => [p.n, ...vec(p.cap.start), c3(wrap(p.yaw)), c3(p.pitch ?? 0), c2(p.low), bits(M, p), p.slot, Math.ceil(p.hp), Math.round(p.armor), c2(p.lean || 0)];
+// The state of everybody as bytes: 16 per player, a quarter of the same thing as text. This is nearly all of the traffic, so it decides who can play on a weak line.
 const PH = ['countdown', 'live', 'ended'], TEAM = [null, 'a', 'b'];
 function packAll(M) {
-  const P = M.players.filter(p => p.cap), F = M.flags, d = new DataView(new ArrayBuffer(24 + F.length * 5 + P.length * 15)); let o = 0; const u8 = v => d.setUint8(o++, v), i16 = v => { d.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f = v => { d.setFloat32(o, v); o += 4; };
+  const P = M.players.filter(p => p.cap), F = M.flags, d = new DataView(new ArrayBuffer(24 + F.length * 5 + P.length * 16)); let o = 0; const u8 = v => d.setUint8(o++, v), i16 = v => { d.setInt16(o, clamp(Math.round(v), -32767, 32767)); o += 2; }, f = v => { d.setFloat32(o, v); o += 4; };
   u8(1); f(M.now); f(M.time); f(M.countdown); u8(Math.max(0, PH.indexOf(M.phase))); f(M.scores.a); f(M.scores.b); u8(F.length); for (const k of F) { u8(Math.max(0, TEAM.indexOf(k.owner ?? null)) | Math.max(0, TEAM.indexOf(k.by ?? null)) << 2 | (k.contested ? 16 : 0)); f(k.progress); } u8(P.length);
-  for (const p of P) { const [n, x, y, z, yaw, pitch, low, b, slot, hp, armor] = pack(M, p); d.setUint16(o, n); o += 2; i16(x * 50); i16(y * 50); i16(z * 50); i16(yaw * 10000); d.setInt8(o++, clamp(Math.round(pitch * 80), -127, 127)); u8(low * 200); u8(b); u8(clamp(hp, 0, 127) | (slot ? 128 : 0)); u8(clamp(armor, 0, 255)); }
+  for (const p of P) { const [n, x, y, z, yaw, pitch, low, b, slot, hp, armor, lean] = pack(M, p); d.setUint16(o, n); o += 2; i16(x * 50); i16(y * 50); i16(z * 50); i16(yaw * 10000); d.setInt8(o++, clamp(Math.round(pitch * 80), -127, 127)); u8(low * 200); u8(b); u8(clamp(hp, 0, 127) | (slot ? 128 : 0)); u8(clamp(armor, 0, 255)); d.setInt8(o++, Math.round(lean * 100)); }
   return d.buffer;
 }
 function unpackAll(bytes) {
   if (Array.isArray(bytes)) bytes = Uint8Array.from(bytes); const d = bytes instanceof ArrayBuffer ? new DataView(bytes) : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let o = 0; const u8 = () => d.getUint8(o++), i16 = () => (o += 2, d.getInt16(o - 2)), f = () => (o += 4, d.getFloat32(o - 4)); if (u8() !== 1) return {};
   const m = { T: f(), t: f(), c: f(), ph: PH[u8()], s: [f(), f()], f: [], p: [] }; for (let i = u8(); i > 0; i--) { const b = u8(); m.f.push([TEAM[b & 3] ?? null, f(), TEAM[b >> 2 & 3] ?? null, !!(b & 16)]); }
-  for (let i = u8(); i > 0; i--) { o += 2; const a = [d.getUint16(o - 2), i16() / 50, i16() / 50, i16() / 50, i16() / 10000, d.getInt8(o++) / 80, u8() / 200, u8()], h = u8(); a.push(h >> 7, h & 127, u8()); m.p.push(a); } return m;
+  for (let i = u8(); i > 0; i--) { o += 2; const a = [d.getUint16(o - 2), i16() / 50, i16() / 50, i16() / 50, i16() / 10000, d.getInt8(o++) / 80, u8() / 200, u8()], h = u8(); a.push(h >> 7, h & 127, u8(), d.getInt8(o++) / 100); m.p.push(a); } return m;
 }
 // Thirty times a second
 export function sync(M, tick) {
   if (M.phase === 'ended') return; const { net } = M;
-  if (M.client) { const m = M.me; if (m.alive && m.cap) net.fast({ i: [...pack(M, m).slice(1, 9), m.life, c3(M.now), m.guns[0].mag, m.guns[0].reserve, m.guns[1].mag, m.guns[1].reserve] }); return; }
+  if (M.client) { const m = M.me; if (m.alive && m.cap) net.fast({ i: [...pack(M, m).slice(1, 9), m.life, c3(M.now), m.guns[0].mag, m.guns[0].reserve, m.guns[1].mag, m.guns[1].reserve, c2(m.lean)] }); return; }
   net.fastAll(packAll(M));
   if (tick % 30 === 0) net.all({ t: 'board', l: M.players.map(p => [p.n, p.kills, p.deaths, p.score]) });
   if (M.drops.rev !== M.sentDrops) { M.sentDrops = M.drops.rev; net.all(dropList(M)); }
@@ -47,12 +47,12 @@ function clock(M, src, T) {
   if (src.T !== undefined) { const dry = Math.min(.6, M.now - src.off - src.T); src.need = Math.max(dry, (src.need ?? .08) - .0025); } src.T = T; // the wait that would have been enough until this news came; forgets slowly
 }
 const behind = (src, now) => { const want = clamp((src.need ?? .06) + .02, .07, .6), dt = clamp(now - (src.at ?? now), 0, .1); src.at = now; src.delay ??= .09; src.delay += clamp(want - src.delay, -.04 * dt, .35 * dt); return src.delay; }; // time never jumps, it only runs a little slower or faster
-function note(M, p, src, T, a) { clock(M, src, T); const b = p.buf; if (b.length && T <= b.at(-1).T) return; b.push({ T, x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], low: a[5], bits: a[6], slot: a[7] }); if (b.length > 40) b.shift(); }
+function note(M, p, src, T, a) { clock(M, src, T); const b = p.buf; if (b.length && T <= b.at(-1).T) return; b.push({ T, x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], low: a[5], bits: a[6], slot: a[7], lean: a[10] || 0 }); if (b.length > 40) b.shift(); }
 export function puppet(M, p, dt) {
   const b = p.buf, src = M.client ? M.src : p.src; if (!b?.length || src.off === undefined) return; const t = M.now - src.off - behind(src, M.now); while (b.length > 2 && b[1].T <= t) b.shift();
   const a = b[0], z = b[1] ?? a, span = z.T - a.T, k = span > 0 ? clamp((t - a.T) / span, 0, 1 + .12 / span) : 0, far = Math.hypot(z.x - a.x, z.y - a.y, z.z - a.z) > 4, q = far ? 1 : k, at = V(lerp(a.x, z.x, q), lerp(a.y, z.y, q), lerp(a.z, z.z, q)), was = p.cap.start.clone();
   p.cap.translate(at.clone().sub(was)); const v = span > 0 && !far && t < z.T + .25 ? V(z.x - a.x, z.y - a.y, z.z - a.z).divideScalar(span) : V(); p.vel.lerp(v, 1 - Math.exp(-14 * dt));
-  const s = k > .5 ? z : a, turn = Math.min(k, 1); p.yaw = a.yaw + wrap(z.yaw - a.yaw) * turn; p.pitch = lerp(a.pitch, z.pitch, turn); p.low = lerp(a.low, z.low, turn);
+  const s = k > .5 ? z : a, turn = Math.min(k, 1); p.yaw = a.yaw + wrap(z.yaw - a.yaw) * turn; p.pitch = lerp(a.pitch, z.pitch, turn); p.low = lerp(a.low, z.low, turn); p.lean = lerp(a.lean, z.lean, turn);
   p.ground = !!(s.bits & G); p.sprint = !!(s.bits & RUN); p.engaged = !!(s.bits & AIM); p.loading = !!(s.bits & LOAD); p.sliding = !!(s.bits & SLIDE); if (s.bits & SEEN) p.seenUntil = Math.max(p.seenUntil, M.now + .1); if (M.client) p.shield = s.bits & SAFE ? M.now + .15 : 0;
   p.loadT = p.loading ? (p.loadT ?? 0) + dt : 0; if (p.guns[s.slot]) p.slot = s.slot; M.hold(p);
 }
@@ -60,7 +60,7 @@ export function puppet(M, p, dt) {
 export function showShot(M, p, points, quiet, heavy) {
   if (!p.body || !p.alive) return; const e = M.eye(p), tip = M.barrel(e, p.body.muzzle()), me = M.me, d = p.cap.start.distanceTo(me.cap.start); p.body.shot(); if (!quiet) M.fx.flash(tip); for (const q of points) M.fx.tracer(tip, q);
   play(heavy ? 'heavy' : 'shot', clamp(.6 - d / 80, 0, .5) * (quiet ? .25 : 1)); if (p.team === me.team || !me.alive || !points[0]) return;
-  const to = M.eye(me).sub(e), dir = points[0].clone().sub(e), l = dir.length(); dir.divideScalar(l || 1); if (to.dot(dir) < l - 1 && to.dot(dir) > 0 && to.clone().addScaledVector(dir, -to.dot(dir)).length() < 1.1) play('whiz');
+  const to = M.eye(me).sub(e), dir = points[0].clone().sub(e), l = dir.length(); dir.divideScalar(l || 1); if (to.dot(dir) < l - 1 && to.dot(dir) > 0 && to.clone().addScaledVector(dir, -to.dot(dir)).length() < 1.1) M.missed();
 }
 export const shotNews = (p, points, w) => ({ x: [p.n, w.quiet ? 1 : 0, w.pellets > 1 || w.dmg > 60 ? 1 : 0, ...points.slice(0, 4).flatMap(vec)] });
 const triples = a => { const out = []; for (let i = 0; i + 2 < a.length && out.length < 4; i += 3) if (fine(a.slice(i), 3)) out.push(V(a[i], a[i + 1], a[i + 2])); return out; };
@@ -69,9 +69,9 @@ const triples = a => { const out = []; for (let i = 0; i + 2 < a.length && out.l
 export function fromPlayer(M, id, m) {
   const p = M.players.find(q => q.id === id && q.remote); if (!p) return;
   if (m.i) {
-    if (!fine(m.i, 14)) return; const [x, y, z, yaw, pitch, low, b, slot, life, T, m0, r0, m1, r1] = m.i; if (life !== p.life || !p.alive) return; const { min, max } = M.world.bounds;
-    note(M, p, p.src, T, [clamp(x, min.x - 5, max.x + 5), clamp(y, min.y - 20, max.y + 30), clamp(z, min.z - 5, max.z + 5), wrap(yaw), clamp(pitch, -1.5, 1.5), clamp(low, 0, 1), b & (G | RUN | AIM | LOAD | SLIDE), slot ? 1 : 0]);
-    [[m0, r0], [m1, r1]].forEach(([a, r], i) => { const g = p.guns[i]; g.mag = clamp(a | 0, 0, g.w.mag); g.reserve = clamp(r | 0, 0, g.w.reserve); }); return;
+    if (!fine(m.i, 15)) return; const [x, y, z, yaw, pitch, low, b, slot, life, T, m0, r0, m1, r1, lean] = m.i; if (life !== p.life || !p.alive) return; const { min, max } = M.world.bounds;
+    note(M, p, p.src, T, [clamp(x, min.x - 5, max.x + 5), clamp(y, min.y - 20, max.y + 30), clamp(z, min.z - 5, max.z + 5), wrap(yaw), clamp(pitch, -1.5, 1.5), clamp(low, 0, 1), b & (G | RUN | AIM | LOAD | SLIDE), slot ? 1 : 0, 0, 0, clamp(lean, -1, 1)]);
+    [[m0, r0], [m1, r1]].forEach(([a, r], i) => { const g = p.guns[i]; g.mag = clamp(a | 0, 0, g.w.mag + 1); g.reserve = clamp(r | 0, 0, g.w.reserve); }); return;
   }
   if (m.t === 'load') p.load = m.load;
   else if (m.t === 'deploy') p.eager = true; // back into the fight as soon as the rules allow
@@ -90,7 +90,7 @@ export function fromHost(M, m) {
   const who = n => M.players.find(p => p.n === n); if (m.bin) m = unpackAll(m.bin);
   if (m.p && m.T !== undefined) {
     if (m.T <= (M.newest ?? -1)) return; M.newest = m.T; M.time = m.t; M.countdown = m.c; M.scores = { a: +m.s[0], b: +m.s[1] }; if (m.ph === 'live' && M.phase === 'countdown') { M.phase = 'live'; emit('start'); }
-    for (const a of m.p) { if (!fine(a, 11)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9]; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; } } else if (p.alive && a[7] & ALIVE) note(M, p, M.src, m.T, a.slice(1)); }
+    for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9]; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; } } else if (p.alive && a[7] & ALIVE) note(M, p, M.src, m.T, a.slice(1)); }
     m.f.forEach((f, i) => { const o = M.flags[i]; if (o) { o.owner = f[0]; o.progress = +f[1]; o.by = f[2]; o.contested = f[3]; } }); return;
   }
   if (m.x) { const p = who(m.x[0]); if (p) showShot(M, p, triples(m.x.slice(3)), !!m.x[1], !!m.x[2]); return; }

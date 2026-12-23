@@ -5,7 +5,7 @@ import { settings } from '../core/settings.js';
 import { cleanLoad } from './sync.js';
 import * as relay from './relay.js';
 export const RATE = 30; // news per second
-const VERSION = 3, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const VERSION = 4, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
 const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
 const NAME = `kav-maga-v${VERSION}-${tag || 'open'}`, wait = ms => new Promise(r => setTimeout(r, ms));
 // Servers that tell a computer its public address, needed for a direct line between two homes

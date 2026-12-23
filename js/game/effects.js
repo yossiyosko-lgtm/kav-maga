@@ -18,6 +18,7 @@ export class Effects {
   puff(pos, vel, size, grow, life, color, g = 0) { this.ps[this.pi] = { pos: pos.clone(), vel, size, grow, life, t: life, g }; this.puffs.setColorAt(this.pi, new THREE.Color(color)); this.puffs.instanceColor.needsUpdate = true; this.pi = (this.pi + 1) % 160; }
   casing(pos, vel, floor, color, size) { this.cs[this.ci] = { pos, vel, floor, size, t: 1.6, a: Math.random() * 6, spin: 14 + Math.random() * 16, axis: V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize() }; this.cases.setColorAt(this.ci, new THREE.Color(color)); this.cases.instanceColor.needsUpdate = true; this.ci = (this.ci + 1) % 26; }
   flash(p) { U.uFlash.value.set(p.x, p.y, p.z, 5); this.puff(p, V(), .3, 2, .045, 0xffd48a); }
+  smoke(p, dir) { this.puff(p, dir.clone().multiplyScalar(1.1).add(V(Math.random() * .3 - .15, .35, Math.random() * .3 - .15)), .025, .28, .4 + Math.random() * .25, 0x8d8f90); }
   impact(p, n, dir, detailed) {
     this.m.compose(p.clone().addScaledVector(n, .006), this.q.setFromUnitVectors(Z, n), V(1, 1, 1)); this.holes.setMatrixAt(this.hi, this.m); this.holes.instanceMatrix.needsUpdate = true; this.hi = (this.hi + 1) % 90;
     if (!detailed) return; const out = dir.clone().reflect(n);

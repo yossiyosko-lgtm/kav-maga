@@ -14,7 +14,7 @@ export class ViewModel {
     const glow = new THREE.MeshBasicMaterial({ map: star(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), side = new THREE.PlaneGeometry(.3, .13); side.rotateY(Math.PI / 2); side.translate(0, 0, -.13);
     this.flash = new THREE.Group(); this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), glow), new THREE.Mesh(side, glow)); this.root.add(this.flash); this.flash.visible = false;
     this.dot = new THREE.Mesh(new THREE.CircleGeometry(.0013, 12), new THREE.MeshBasicMaterial({ color: 0xff2a1a, depthTest: false, transparent: true })); this.dot.renderOrder = 5; this.dot.visible = false; camera.add(this.dot);
-    this.swayX = this.swayY = this.bob = this.run = this.low = this.air = this.strafe = this.tilt = this.show = this.dip = 0; this.inspect = -1; this.wasLow = 0;
+    this.swayX = this.swayY = this.bob = this.run = this.low = this.air = this.strafe = this.tilt = this.show = this.dip = 0; this.inspect = -1; this.wasLow = 0; this.sp = { z: 0, x: 0, y: 0, r: 0 }; this.sv = { z: 0, x: 0, y: 0, r: 0 };
   }
   // now = true puts it straight in the hands (after a respawn)
   equip(id, picks, now) { const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
@@ -31,8 +31,12 @@ export class ViewModel {
     if (d.turnBolt) return since < 1.15 && since > .16 ? { ...rest(d), ...turnBolt(d, (since - .16) / .95) } : rest(d);
     const p = rest(d); p.bolt = g.mag ? 1 - ease(since, .015, .075) : 1; return p;                        // stays open on the last round
   }
+  // Every shot pushes the weapon on four springs: back, up, sideways and around the barrel. It swings a little past its place, like something heavy in the hands.
+  shot(hard, ads) { const v = this.sv, f = 1 - ads, any = () => (Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5); v.z += lerp(1.05, .7, ads) * Math.min(1.5, .6 + hard * .4); v.x += (.55 + 1.0 * f) * hard * (f + .12); v.y += any() * .5 * hard * (f + .05); v.r += any() * 1.5 * Math.min(1.3, hard) * (.35 + f * .65); }
+  spring(dt) { const { sp, sv } = this; for (let left = dt; left > 0; left -= .012) { const h = Math.min(.012, left); for (const k in sp) { sv[k] += (-(k === 'z' ? 420 : 300) * sp[k] - (k === 'z' ? 26 : 19) * sv[k]) * h; sp[k] += sv[k] * h; } } }
   // s: { ads, speed, side, dt, now, slide, sprint }
   update(dt, m, g, w, s) {
+    this.spring(dt); const { sp } = this;
     const { ads, now } = s, free = 1 - ads; if (this.next && m.swap <= LIFT) this.take(this.next); const d = this.gun.userData;
     this.bob = damp(this.bob, m.ground && m.slide <= 0 ? s.speed / 7.5 : 0, 9, dt); this.run = damp(this.run, m.sprint && !m.reload && !m.swap ? 1 : 0, 12, dt); this.low = damp(this.low, m.low > .4 ? 1 : 0, 10, dt);
     this.dip = damp(this.dip, clamp((m.low - this.wasLow) / Math.max(dt, .001) * .02, -.05, .05), 14, dt); this.wasLow = m.low; this.air = damp(this.air, m.ground ? 0 : clamp(m.vel.y, -7, 7), 9, dt); this.strafe = damp(this.strafe, s.side, 8, dt);
@@ -40,9 +44,9 @@ export class ViewModel {
     const busy = m.reload || m.swap || m.sprint || ads > .05 || now - m.lastShot < .3 || m.mantle || m.slide > 0; if (busy) this.inspect = -1; if (this.inspect >= 0 && (this.inspect += dt / 2.8) > 1) this.inspect = -1; this.show = damp(this.show, this.inspect >= 0 ? 1 : 0, 9, dt);
     const ph = m.stride * Math.PI, bx = Math.sin(ph) * (.015 + this.run * .022) * this.bob * (1 - ads * .92), by = -Math.abs(Math.cos(ph)) * (.013 + this.run * .014) * this.bob * (1 - ads * .92), breath = Math.sin(now * 1.6) * .0022 * (1 - ads * .8) * (1 - this.low * .5);
     const dn = this.next ? ease(1 - (m.swap - LIFT) / (SWAP - LIFT), 0, 1) : ease(m.swap / LIFT, 0, 1), up = m.mantle ? Math.sin(Math.PI * m.mantle.t) : 0, slide = m.slide > 0 ? 1 : 0; this.sl = damp(this.sl ?? 0, slide, 12, dt);
-    const t = this.tilt, low = this.low * free * (1 - t), r = this.run * (1 - t), k = m.recoil, q = this.show, turn = this.inspect >= 0 ? this.inspect : 0, a1 = q * ease(turn, 0, .3) * (1 - ease(turn, .42, .62)), a2 = q * ease(turn, .45, .66) * (1 - ease(turn, .86, 1)), hold = d.pistol ? .02 : 0;
-    this.root.position.set(lerp(.17 - hold, 0, ads) + bx - this.swayX * (1 - ads * .7) - r * .035 - low * .035 - t * .05 - (a1 + a2) * .07, lerp(-.185 + hold, -d.line * S, ads) + by + breath + this.swayY * (1 - ads * .7) + t * .035 - dn * .32 - r * .045 - up * .3 - m.dip * .05 - this.dip + low * .022 - this.air * .0045 * free + (a1 + a2) * .05, lerp(-.5, d.pistol ? -.44 : -.3, ads) + k * lerp(.055, .026, ads) + r * .05 + low * .035 + this.kick * .012 + (a1 + a2) * .04);
-    this.root.rotation.set(k * lerp(.075, .008, ads) + t * .2 - dn * .95 - r * .3 + this.air * .008 * free + this.kick * .035 + a1 * .15 + a2 * .1, this.swayX * 1.2 + r * (.62 + Math.sin(ph) * .06) + t * .2 + a1 * .75 - a2 * .3, -t * (w.shell ? .7 : .42) + r * .15 - this.swayX * 1.5 - this.strafe * .035 * free + low * .13 + this.sl * .3 * free + dn * .25 - a1 * .5 + a2 * .75);
+    const t = this.tilt, low = this.low * free * (1 - t), r = this.run * (1 - t), k = (s.block ?? 0) * free * (1 - t), q = this.show, turn = this.inspect >= 0 ? this.inspect : 0, a1 = q * ease(turn, 0, .3) * (1 - ease(turn, .42, .62)), a2 = q * ease(turn, .45, .66) * (1 - ease(turn, .86, 1)), hold = d.pistol ? .02 : 0;
+    this.root.position.set(lerp(.17 - hold, 0, ads) + bx - this.swayX * (1 - ads * .7) - r * .035 - low * .035 - t * .05 - (a1 + a2) * .07, lerp(-.185 + hold, -d.line * S, ads) + by + breath + this.swayY * (1 - ads * .7) + t * .035 - dn * .32 - r * .045 - up * .3 - m.dip * .05 - this.dip + low * .022 - this.air * .0045 * free + (a1 + a2) * .05 - k * .03, lerp(-.5, d.pistol ? -.44 : -.3, ads) + sp.z + k * .17 + r * .05 + low * .035 + this.kick * .012 + (a1 + a2) * .04);
+    this.root.rotation.set(sp.x + k * .85 + t * .2 - dn * .95 - r * .3 + this.air * .008 * free + this.kick * .035 + a1 * .15 + a2 * .1, sp.y + k * .3 + this.swayX * 1.2 + r * (.62 + Math.sin(ph) * .06) + t * .2 + a1 * .75 - a2 * .3, sp.r + k * .2 - s.lean * .1 * free - t * (w.shell ? .7 : .42) + r * .15 - this.swayX * 1.5 - this.strafe * .035 * free + low * .13 + this.sl * .3 * free + dn * .25 - a1 * .5 + a2 * .75);
     const vis = !(w.optic && ads > .9); this.root.visible = this.arms.group.visible = vis;
     if (vis) { movePart(this.gun, p); this.arms.update(this.root, this.gun, p); }
     const lit = now - m.lastShot < .035 && m.lastShot > 0 && !this.next; this.flash.visible = lit; if (lit) { const at = this.muzzle(); U.uFlash.value.set(at.x, at.y, at.z, w.quiet ? 1 : 6); this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar((w.quiet ? .3 : w.pellets > 1 || w.dmg > 60 ? 1.5 : .8) + Math.random() * .35); }

@@ -69,7 +69,7 @@ function step(now, draw = true) {
 const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 30)'], { type: 'text/javascript' })));
 beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && match.phase !== 'ended' && performance.now() - prev > 45) step(performance.now(), false); online.tick(); };
 try {
-  world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds'].includes(e.key)) applySettings(); });
+  world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds', 'shake'].includes(e.key)) applySettings(); });
   on('choose', e => match?.choose(e.id));
   try { maps = [BUILTIN, ...await (await fetch('maps/maps.json')).json()]; } catch (e) { console.warn('maps.json', e); }
   ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(e => { if (e.loaded) ltext.textContent = `טוען את הלוחמים… ${(e.loaded / 1048576).toFixed(1)} מגה`; }); weaponThumbs(Object.keys(WEAPONS));

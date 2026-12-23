@@ -8,6 +8,7 @@
 - `choose(id)`: primary weapon for the next life. Works only while dead. `snapshot.me` has `choices`, `choice` and `canDeploy` (Space respawns now).
 
 - `snapshot.me.weapon`: `optic` is null, 'mid' or 'full' (which scope picture to draw while aiming); `reload` runs 0..1.
+- `snapshot.me.lean`: -1 (left) to 1 (right). `snapshot.me.hint`: '', 'wall' (can hug a wall here) or 'cover' (hugging one).
 - `snapshot.drops`: positions of ammunition left by dead players.
 
 ## Online
