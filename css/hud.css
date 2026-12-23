@@ -6,7 +6,7 @@
 .feed div{direction:rtl;display:flex;gap:9px;padding:1px 9px;background:rgb(16 25 28/.55)}.feed em{font-style:normal;font-weight:400}.feed .mine{background:rgb(16 25 28/.9);box-shadow:inset 0 0 0 1px var(--self)}.feed span,.score{color:var(--c)}
 .top{top:16px;left:50%;transform:translateX(-50%);display:flex;gap:26px;align-items:flex-start;direction:ltr}
 .score{font:700 62px/.9 var(--display);min-width:70px}.score.ally{text-align:right}
-.mid{text-align:center;min-width:140px}.time{font:700 42px/.9 var(--display)}.time.low{color:var(--foe)}.mode{font-size:14px;direction:rtl}
+.mid{text-align:center;min-width:140px}.time{font:700 42px/.9 var(--display)}.time.low{color:var(--foe)}.mode{font-size:14px;direction:rtl}.ping{font-size:12px;direction:rtl;opacity:.75}.ping.bad{color:var(--self);opacity:1}
 .flagrow{display:flex;gap:8px;justify-content:center;margin-top:5px;direction:rtl}
 .flag{--bg:var(--c,var(--paper));width:32px;height:32px;display:grid;place-items:center;color:var(--ink);text-shadow:none;background:linear-gradient(to top,var(--pc) calc(var(--p)*100%),var(--bg) 0)}.flag b{font:700 25px/1 var(--display)}
 .flag.contested{animation:blink .5s infinite alternate}@keyframes blink{to{opacity:.35}}

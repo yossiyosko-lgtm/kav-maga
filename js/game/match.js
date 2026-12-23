@@ -342,7 +342,7 @@ export class Match {
   get snapshot() {
     const m = this.me, g = m.guns[m.slot], w = g.w;
     return {
-      phase: this.phase, online: !!this.net, mode: this.modeId, modeName: this.mode.name, countdown: this.countdown, timeLeft: Math.max(0, this.time), scores: this.scores, limit: this.mode.limit,
+      phase: this.phase, online: !!this.net, ping: this.client ? this.net.ping : 0, mode: this.modeId, modeName: this.mode.name, countdown: this.countdown, timeLeft: Math.max(0, this.time), scores: this.scores, limit: this.mode.limit,
       me: { team: m.team, pos: m.cap.start, yaw: m.yaw, hp: m.hp, armor: m.armor, alive: m.alive, shielded: this.now < m.shield, respawnIn: m.respawn, choices: PRIMARY, choice: settings.primary, canDeploy: !m.alive && CHOOSE - m.respawn > EARLY, killer: m.killer?.name, killedWith: m.killedWith, ads: m.ads, spread: m.spread ?? 0, sprint: m.sprint, streak: m.streak, ready: m.ready,
         weapon: { id: g.id, name: w.name, mag: g.mag, magSize: w.mag, reserve: g.reserve, reload: m.reload ? (w.shell ? (g.mag + 1 - m.reload / m.reloadTime) / w.mag : 1 - m.reload / m.reloadTime) : 0, optic: w.optic } },
       drops: this.drops.list.map(k => k.pos),

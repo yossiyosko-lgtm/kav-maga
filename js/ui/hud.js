@@ -20,7 +20,7 @@ export function mount() {
     ref('hurt', 'hurt'), ref('scope', 'scope'), ref('tags', 'tags'), ref('world', 'world'), ref('dirs', 'dirs'),
     el('div', { className: 'cross' }, ...['t', 'b', 'l', 'r'].map(k => ref('c' + k, 'c-' + k))), ref('mark', 'mark', el('i'), el('i'), el('i'), el('i')),
     el('div', { className: 'tl' }, R.map, ref('feed', 'feed')),
-    el('div', { className: 'top' }, ref('sa', 'score ally'), el('div', { className: 'mid' }, ref('time', 'time'), ref('mode', 'mode'), ref('flagrow', 'flagrow')), ref('sb', 'score foe')),
+    el('div', { className: 'top' }, ref('sa', 'score ally'), el('div', { className: 'mid' }, ref('time', 'time'), ref('mode', 'mode'), ref('ping', 'ping'), ref('flagrow', 'flagrow')), ref('sb', 'score foe')),
     ref('points', 'points'), ref('banner', 'banner'),
     el('div', { className: 'vitals' }, ref('hpn', 'hpn'), el('div', { className: 'bars' }, ref('armor', 'bar armor', el('i')), ref('hp', 'bar hp', el('i')))),
     el('div', { className: 'arms' }, el('div', { className: 'streaks' }, ...STREAKS.map(s => ref('st_' + s.id, 'streak', el('b', {}, s.key), el('span', {}, s.name), el('em')))),
@@ -57,6 +57,7 @@ const proj = new THREE.Vector3();
 export function render(s, world, showBoard) {
   last = s; const m = s.me, w = m.weapon, foe = m.team === 'a' ? 'b' : 'a';
   put(R.sa, String(Math.floor(s.scores[m.team]))); put(R.sb, String(Math.floor(s.scores[foe]))); put(R.time, clock(s.timeLeft)); put(R.mode, `${s.modeName} · עד ${s.limit}`);
+  put(R.ping, s.ping ? `השהיה ${s.ping}` : ''); R.ping.classList.toggle('bad', s.ping > 220);
   R.time.classList.toggle('low', s.timeLeft < 30);
   put(R.hpn, String(Math.ceil(m.hp))); R.hp.firstChild.style.width = m.hp + '%'; R.armor.firstChild.style.width = m.armor + '%'; R.armor.style.visibility = m.armor > 0 ? '' : 'hidden';
   R.hp.classList.toggle('low', m.hp < 35); R.hurt.style.setProperty('--low', m.alive ? Math.max(0, (50 - m.hp) / 50) : 0);

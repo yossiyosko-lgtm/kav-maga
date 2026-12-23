@@ -8,6 +8,7 @@ import { Capsule } from 'three/addons/math/Capsule.js';
 import { settings } from '../core/settings.js';
 import { HAZE, U, bakeAir, lit, makeSky } from './light.js';
 import { buildRange } from './range.js';
+import { Solid } from './solid.js';
 import { Nav } from './nav.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -66,7 +67,7 @@ export class World {
     // Commit only after everything succeeded, so a bad file leaves the current map in place.
     if (this.map) { this.scene.remove(this.map); this.map.traverse(o => { if (o.isMesh) { o.geometry.dispose(); [o.material].flat().forEach(m => { m.map?.dispose(); m.dispose(); }); } }); }
     root.traverse(o => { o.matrixAutoUpdate = false; });
-    this.map = root; this.octree = octree; this.bounds = bounds; this.scene.add(root);
+    this.map = root; this.octree = octree; this.solid = new Solid(octree); this.bounds = bounds; this.scene.add(root);
     const size = bounds.getSize(new THREE.Vector3()), c = bounds.getCenter(new THREE.Vector3()), r = Math.hypot(size.x, size.z) / 2;
     this.scene.fog = new THREE.Fog(HAZE, 6, r * 4.5 + 40);
     this.camera.far = r * 5 + 100; this.camera.updateProjectionMatrix();
@@ -78,8 +79,8 @@ export class World {
     return this.info;
   }
   capsule(p) { return new Capsule(new THREE.Vector3(p.x, p.y + .37, p.z), new THREE.Vector3(p.x, p.y + 1.45, p.z), .35); }
-  ray(o, d, max = 1e3) { const h = this.octree.rayIntersect(new THREE.Ray(o, d)); return h && h.distance < max ? h : null; }
-  clear(a, b) { const d = b.clone().sub(a), l = d.length(); return !this.ray(a, d.normalize(), l - .05); }
+  ray(o, d, max = 1e3) { return this.solid.ray(o, d, max); }
+  clear(a, b) { return this.solid.clear(a, b); }
   // Walkable spots for bots/spawns when the map has no spawn_a / spawn_b / flag_* nodes.
   findSpots(marks) {
     const { min, max } = this.bounds, spots = [];

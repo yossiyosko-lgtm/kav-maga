@@ -30,12 +30,12 @@ function unpackAll(bytes) {
   const m = { T: f(), t: f(), c: f(), ph: PH[u8()], s: [f(), f()], f: [], p: [] }; for (let i = u8(); i > 0; i--) { const b = u8(); m.f.push([TEAM[b & 3] ?? null, f(), TEAM[b >> 2 & 3] ?? null, !!(b & 16)]); }
   for (let i = u8(); i > 0; i--) { o += 2; const a = [d.getUint16(o - 2), i16() / 50, i16() / 50, i16() / 50, i16() / 10000, d.getInt8(o++) / 80, u8() / 200, u8()], h = u8(); a.push(h >> 7, h & 127, u8()); m.p.push(a); } return m;
 }
-// Every 50 ms
+// Thirty times a second
 export function sync(M, tick) {
   if (M.phase === 'ended') return; const { net } = M;
   if (M.client) { const m = M.me; if (m.alive && m.cap) net.fast({ i: [...pack(M, m).slice(1, 9), m.life, c3(M.now), m.guns[0].mag, m.guns[0].reserve, m.guns[1].mag, m.guns[1].reserve] }); return; }
   net.fastAll(packAll(M));
-  if (tick % 20 === 0) net.all({ t: 'board', l: M.players.map(p => [p.n, p.kills, p.deaths, p.score]) });
+  if (tick % 30 === 0) net.all({ t: 'board', l: M.players.map(p => [p.n, p.kills, p.deaths, p.score]) });
   if (M.drops.rev !== M.sentDrops) { M.sentDrops = M.drops.rev; net.all(dropList(M)); }
 }
 export const dropList = M => ({ t: 'drops', l: M.drops.list.map(k => [...vec(k.pos), c2(k.turn), c2(k.t)]) });
@@ -44,10 +44,10 @@ export const dropList = M => ({ t: 'drops', l: M.drops.list.map(k => [...vec(k.p
 // How far in the past depends on the line: 0.1 s on a good one, more when news comes late or gets lost, so people keep moving smoothly instead of freezing and jumping.
 function clock(M, src, T) {
   if (src.T !== undefined && T <= src.T) return; const lag = M.now - T; src.off = src.off === undefined || lag < src.off ? lag : src.off + (lag - src.off) * .01;
-  if (src.T !== undefined) { const dry = Math.min(.5, M.now - src.off - src.T); src.need = Math.max(dry, (src.need ?? .1) - .0025); } src.T = T; // the wait that would have been enough until this news came; forgets slowly
+  if (src.T !== undefined) { const dry = Math.min(.6, M.now - src.off - src.T); src.need = Math.max(dry, (src.need ?? .08) - .0025); } src.T = T; // the wait that would have been enough until this news came; forgets slowly
 }
-const behind = (src, now) => { const want = clamp((src.need ?? .08) + .02, .1, .45), dt = clamp(now - (src.at ?? now), 0, .1); src.at = now; src.delay ??= .1; src.delay += clamp(want - src.delay, -.04 * dt, .35 * dt); return src.delay; }; // time never jumps, it only runs a little slower or faster
-function note(M, p, src, T, a) { clock(M, src, T); const b = p.buf; if (b.length && T <= b.at(-1).T) return; b.push({ T, x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], low: a[5], bits: a[6], slot: a[7] }); if (b.length > 30) b.shift(); }
+const behind = (src, now) => { const want = clamp((src.need ?? .06) + .02, .07, .6), dt = clamp(now - (src.at ?? now), 0, .1); src.at = now; src.delay ??= .09; src.delay += clamp(want - src.delay, -.04 * dt, .35 * dt); return src.delay; }; // time never jumps, it only runs a little slower or faster
+function note(M, p, src, T, a) { clock(M, src, T); const b = p.buf; if (b.length && T <= b.at(-1).T) return; b.push({ T, x: a[0], y: a[1], z: a[2], yaw: a[3], pitch: a[4], low: a[5], bits: a[6], slot: a[7] }); if (b.length > 40) b.shift(); }
 export function puppet(M, p, dt) {
   const b = p.buf, src = M.client ? M.src : p.src; if (!b?.length || src.off === undefined) return; const t = M.now - src.off - behind(src, M.now); while (b.length > 2 && b[1].T <= t) b.shift();
   const a = b[0], z = b[1] ?? a, span = z.T - a.T, k = span > 0 ? clamp((t - a.T) / span, 0, 1 + .12 / span) : 0, far = Math.hypot(z.x - a.x, z.y - a.y, z.z - a.z) > 4, q = far ? 1 : k, at = V(lerp(a.x, z.x, q), lerp(a.y, z.y, q), lerp(a.z, z.z, q)), was = p.cap.start.clone();

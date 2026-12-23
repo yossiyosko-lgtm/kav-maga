@@ -79,7 +79,7 @@ export class Bots {
   // --- decisions ---
   update(p, dt) {
     const { m, skill } = this, b = p.brain, w = p.guns[0].w, g = p.guns[0]; b.think -= dt;
-    if (b.think <= 0) { const gap = rnd(.12, .2); b.think = gap; this.decide(p, gap); }
+    if (b.think <= 0 && this.wentAt !== m.now) { /* one new route per frame at most, the next bot thinks a frame later */ const gap = rnd(.12, .2); b.think = gap; this.decide(p, gap); }
     const foe = p.foe?.alive ? p.foe : null; if (foe) b.seen += dt;
     if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) { p.reload = 0; const n = Math.min(w.mag - g.mag, g.reserve); g.mag += n; g.reserve -= n; if (!g.mag) g.mag = Math.ceil(w.mag / 2); } } // out of everything: half a magazine, so a bot is never helpless
     if (foe && m.now - b.visAt > .05) { b.vis = this.sees(p, foe); b.visAt = m.now; } else if (!foe) b.vis = null;
@@ -215,7 +215,7 @@ export class Bots {
       if (flank) { const t = ((x - here.x) * lx + (z - here.z) * lz) / len, off = Math.abs((x - here.x) * lz - (z - here.z) * lx) / len; if (t > 3 && t < len - 4 && off < 9) c += 2.6 * (1 - off / 9); } // stay off the line he is watching
       return c;
     });
-    this.paths++; b.path = path; b.pi = 0; b.way = null; b.still = 0; if (path) this.advance(p); return !!path;
+    this.paths++; this.wentAt = m.now; b.path = path; b.pi = 0; b.way = null; b.still = 0; if (path) this.advance(p); return !!path;
   }
   advance(p) {
     const { nav, m } = this, b = p.brain, path = b.path, a = nav.at(m.feet(p)); if (!path) return;

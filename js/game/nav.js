@@ -43,7 +43,8 @@ export class Nav {
     for (let i = 0; i < drops.length; i += 3) { const [a, k, b] = [drops[i], drops[i + 1], drops[i + 2]]; if (this.link[a * 8 + k] < 0 && (this.area[b] === this.main || this.area[b] === this.area[a])) this.link[a * 8 + k] = b; }
     // Walking along walls costs a little more, so routes look natural.
     this.edge = new Uint8Array(N); for (let a = 0; a < N; a++) for (let k = 0; k < 8; k++) if (this.link[a * 8 + k] < 0) this.edge[a]++;
-    this.g = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Uint32Array(N); this.shut = new Uint32Array(N); this.stamp = 0;
+    this.g = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Uint32Array(N); this.shut = new Uint32Array(N); this.stamp = 0; this.cost = new Float32Array(N); this.priced = new Uint32Array(N);
+    this.run = new Float32Array(N * 8); for (let a = 0; a < N; a++) for (let k = 0; k < 8; k++) { const v = this.link[a * 8 + k]; if (v >= 0) this.run[a * 8 + k] = Math.hypot(xs[v] - xs[a], zs[v] - zs[a], ys[v] - ys[a]); }
   }
   pos(i, out = V()) { return out.set(this.x[i], this.y[i], this.z[i]); }
   // Closest node to a point at foot height
@@ -58,10 +59,10 @@ export class Nav {
     }
     return best;
   }
-  // A*. extra(node) adds cost per metre: danger, flanking, variety.
-  path(a, b, extra) {
+  // A*. extra(node) adds cost per metre: danger, flanking, variety. eager > 1 looks straight at the goal first: a slightly longer way, found several times faster.
+  path(a, b, extra, eager = 1.35) {
     if (a < 0 || b < 0) return null; if (a === b) return [b];
-    const st = ++this.stamp, { g, from, mark, shut, link, x, y, z } = this, ids = [a], fs = [0], h = i => Math.hypot(x[i] - x[b], z[i] - z[b], y[i] - y[b]);
+    const st = ++this.stamp, { g, from, mark, shut, link, x, y, z, run, cost, priced } = this, ids = [a], fs = [0], h = i => { const p = x[i] - x[b], q = z[i] - z[b], r = y[i] - y[b]; return Math.sqrt(p * p + q * q + r * r) * eager; };
     g[a] = 0; mark[a] = st; from[a] = -1;
     while (ids.length) {
       const u = ids[0], li = ids.pop(), lf = fs.pop(), n = ids.length;
@@ -70,7 +71,7 @@ export class Nav {
       if (shut[u] === st) continue; shut[u] = st;
       for (let k = 0; k < 8; k++) {
         const v = link[u * 8 + k]; if (v < 0 || shut[v] === st) continue;
-        const c = g[u] + Math.hypot(x[v] - x[u], z[v] - z[u], y[v] - y[u]) * (1 + this.edge[v] * .06 + (extra ? extra(v) : 0));
+        if (priced[v] !== st) { priced[v] = st; cost[v] = 1 + this.edge[v] * .06 + (extra ? extra(v) : 0); } const c = g[u] + run[u * 8 + k] * cost[v];
         if (mark[v] === st && c >= g[v]) continue; g[v] = c; mark[v] = st; from[v] = u;
         let i = ids.length; const f = c + h(v); while (i) { const p = (i - 1) >> 1; if (fs[p] <= f) break; ids[i] = ids[p]; fs[i] = fs[p]; i = p; } ids[i] = v; fs[i] = f;
       }

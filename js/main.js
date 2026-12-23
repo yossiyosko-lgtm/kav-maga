@@ -66,7 +66,7 @@ function step(now, draw = true) {
   if (draw) { if (match && !paused) world.adapt(now - drawn); drawn = now; world.render(); }
 }
 // Browsers stop drawing a tab in the background. The others still need this player (above all when he is the host), so a worker keeps the time.
-const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
+const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 30)'], { type: 'text/javascript' })));
 beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && match.phase !== 'ended' && performance.now() - prev > 45) step(performance.now(), false); online.tick(); };
 try {
   world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds'].includes(e.key)) applySettings(); });
