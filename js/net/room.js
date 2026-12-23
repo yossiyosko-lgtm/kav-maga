@@ -1,0 +1,100 @@
+// One shared online room. Whoever enters first claims the room's name on the PeerJS broker and becomes the host: their browser runs the match
+// for everyone. The others connect straight to the host (WebRTC). If the host leaves, the next in line takes over and the match goes on.
+import { emit, on } from '../core/bus.js';
+import { settings } from '../core/settings.js';
+import { cleanLoad } from './sync.js';
+const VERSION = 1, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
+const NAME = `kav-maga-v${VERSION}-${tag || 'open'}`, wait = ms => new Promise(r => setTimeout(r, ms));
+let Peer, run = 0, me = null, link = null, ticks = 0, resume = null, resumeAt = 0;
+export const room = { state: 'off', host: false, id: null, people: [], opts: { mode: 'tdm', size: 4, difficulty: 'normal' }, live: false, note: '', match: null, begin: null, over: null, tag };
+const changed = () => emit('room', room), say = (state, note = '') => { room.state = state; room.note = note; changed(); };
+const load = () => ({ primary: settings.primary, secondary: settings.secondary, builds: { [settings.primary]: settings.builds[settings.primary], [settings.secondary]: settings.builds[settings.secondary] } });
+const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14) || 'שחקן';
+
+// --- connecting ---
+export async function join() {
+  if (room.state !== 'off' && room.state !== 'error') return; room.id = Math.random().toString(36).slice(2, 10); resume = null; await enter('מתחברים…');
+}
+async function enter(note) {
+  const mine = ++run; say('joining', note);
+  try {
+    Peer ??= (await import(LIB)).Peer;
+    for (let i = 0, dead = 0; i < 14 && dead < 3; i++) {
+      const p = await claim(); if (mine !== run) return p?.destroy(); if (p) return host(p);
+      const r = await dial(mine); if (mine !== run) return; if (r === true) return; if (r === 'full') return fail('הקרב מלא כרגע. נסו שוב בעוד כמה דקות.'); if (r === 'timeout') dead++; await wait(700 + Math.random() * 900); if (mine !== run) return;
+    }
+    fail('לא הצלחנו להתחבר לשחקנים האחרים. ייתכן שהרשת שלכם חוסמת חיבור ישיר. נסו שוב, או רשת אחרת.');
+  } catch (e) { console.warn('room', e); if (mine === run) fail('אין חיבור לשרת ההיכרות. בדקו את האינטרנט ונסו שוב.'); }
+}
+function fail(note) { close(); say('error', note); }
+const opened = (p, ms = 12000) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('broker timeout')), ms); p.on('open', () => { clearTimeout(t); ok(true); }); p.on('error', e => { clearTimeout(t); no(e); }); });
+async function claim() { const p = new Peer(NAME); try { await opened(p); return p; } catch (e) { p.destroy(); if (e.type === 'unavailable-id') return null; throw e; } }
+async function dial(mine) {
+  const p = new Peer(); await opened(p).catch(e => { p.destroy(); throw e; }); if (mine !== run) return p.destroy();
+  return new Promise(done => {
+    let settled = false; const end = r => { if (settled) return; settled = true; clearTimeout(t); if (r !== true) p.destroy(); done(r); }, t = setTimeout(() => end('timeout'), 11000);
+    p.on('error', e => end(e.type === 'peer-unavailable' ? 'gone' : 'timeout')); const c = p.connect(NAME, { reliable: true, serialization: 'json' });
+    c.on('open', () => { if (mine !== run || settled) return; quick(c, m => get(m, c)); c.send({ t: 'join', id: room.id, name: cleanName(settings.name), load: load() }); });
+    c.on('data', m => { if (m?.t === 'full') return end('full'); if (m?.t === 'hi' && !settled) { me = p; link = c; c.last = performance.now(); room.host = false; end(true); } if (link === c) get(m, c); });
+    c.on('close', () => { if (link === c) lost(); else end('gone'); });
+  });
+}
+// Second channel without retransmission, for positions: a late one is worthless
+function quick(c, got) { try { const f = c.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 }); f.onmessage = e => { try { got(JSON.parse(e.data)); } catch (x) { console.warn('fast', x); } }; c.fast = f; } catch (e) { console.warn('fast channel', e); } }
+function fast(c, text, m) { if (c.fast?.readyState === 'open') { if (c.fast.bufferedAmount < 60000) c.fast.send(text); } else if (c.open) c.send(m); }
+
+// --- host ---
+function host(p) {
+  me = p; room.host = true; room.live = false; room.people = [{ id: room.id, name: cleanName(settings.name) }]; Object.assign(room.opts, resume?.opts);
+  p.on('disconnected', () => { if (me === p && !p.destroyed) setTimeout(() => { if (me === p && !p.destroyed && p.disconnected) p.reconnect(); }, 1500); }); p.on('error', e => console.warn('host', e.type));
+  p.on('connection', c => { c.last = performance.now(); c.on('open', () => quick(c, m => c.person && m?.i && guard(() => room.match?.fromPlayer(c.person.id, m)))); c.on('data', m => guard(() => fromGuest(c, m))); c.on('close', () => gone(c)); });
+  resumeAt = resume ? performance.now() + 4500 : 0; say('lobby', resume ? 'המארח יצא. אתם מריצים עכשיו את הקרב, והוא ממשיך מיד.' : '');
+}
+const guard = f => { try { f(); } catch (e) { console.warn('bad message', e); } };
+function fromGuest(c, m) {
+  c.last = performance.now(); if (!m || typeof m !== 'object') return;
+  if (m.t === 'join' && !c.person) {
+    if (room.people.length >= MAX) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
+    const id = String(m.id ?? '').replace(/[^a-z0-9]/g, '').slice(0, 12); if (id.length < 6 || id === room.id) return c.close(); const old = room.people.find(q => q.id === id); if (old) { old.conn.close(); gone(old.conn); }
+    let name = cleanName(m.name), i = 2; const base = name.slice(0, 11); while (room.people.some(q => q.name === name)) name = `${base} ${i++}`;
+    c.person = { id, name, conn: c, load: cleanLoad(m.load) }; room.people.push(c.person); c.send({ t: 'hi' }); lobby();
+    if (room.match) { room.match.enter(c.person); c.send(room.match.briefing()); }
+  } else if (m.t === 'load' && c.person) { c.person.load = cleanLoad(m.load); room.match?.fromPlayer(c.person.id, { t: 'load', load: c.person.load }); }
+  else if (c.person) room.match?.fromPlayer(c.person.id, m);
+}
+function gone(c) { if (!c.person || !room.host) return; const id = c.person.id; c.person = null; room.people = room.people.filter(q => q.conn !== c); room.match?.leave(id); lobby(); }
+function lobby() { all({ t: 'lobby', people: room.people.map(({ id, name }) => ({ id, name })), opts: room.opts, live: room.live }); changed(); }
+export function setOpt(k, v) { if (!room.host) return; room.opts[k] = v; lobby(); }
+export function start() { if (!room.host || room.state !== 'lobby' || room.live) return; room.live = true; resumeAt = 0; const r = resume; room.people[0].name = cleanName(settings.name); lobby(); room.begin({ net: room, people: room.people, ...room.opts, resume: r }); resume = null; all(room.match.briefing()); }
+// The match is over: everyone is back in the lobby and the host may start another
+export function finished() { room.live = false; room.match = null; if (room.host) lobby(); else changed(); }
+
+// --- guest ---
+function get(m, c) {
+  if (link !== c || !m) return; c.last = performance.now();
+  try {
+    if (m.t === 'lobby') { room.people = m.people.slice(0, MAX).map(p => ({ id: String(p.id), name: cleanName(p.name) })); room.opts = { mode: m.opts.mode === 'dom' ? 'dom' : 'tdm', size: +m.opts.size || 4, difficulty: String(m.opts.difficulty) }; room.live = !!m.live; if (room.state !== 'lobby') room.state = 'lobby'; room.note = ''; changed(); }
+    else if (m.t === 'start') { room.live = true; resume = null; room.begin({ net: room, client: true, ...m }); }
+    else if (m.t !== 'hi' && m.t !== 'ping') room.match?.fromHost(m);
+  } catch (e) { console.warn('from host', e); }
+}
+function lost() {
+  const rank = Math.max(0, room.people.slice(1).findIndex(p => p.id === room.id)); resume = room.match && room.live && room.match.phase !== 'ended' ? room.match.legacy(room.opts) : null; const was = resume;
+  close(true); room.over?.(); resume = was; const mine = ++run; say('joining', 'המארח יצא. מחברים את כולם מחדש…'); setTimeout(() => { if (mine === run) enter(room.note); }, 300 + rank * 2200);
+}
+// --- both ---
+export function all(m, but) { for (const p of room.people) if (p.conn?.open && p.id !== but) p.conn.send(m); }
+room.all = all; room.to = (id, m) => { const c = room.people.find(p => p.id === id)?.conn; if (c?.open) c.send(m); };
+room.fastAll = (m, but) => { const text = JSON.stringify(m); for (const p of room.people) if (p.conn?.open && p.id !== but) fast(p.conn, text, m); };
+room.send = m => { if (link?.open) link.send(m); }; room.fast = m => { if (link?.open) fast(link, JSON.stringify(m), m); };
+function close(quiet) { const p = me, c = link; me = link = null; room.match = null; for (const q of room.people) q.conn?.close(); if (!quiet) room.people = []; room.live = room.host = false; c?.close(); p?.destroy(); }
+export function leave() { run++; resume = null; close(); say('off'); }
+export function tick() {
+  ticks++; const now = performance.now();
+  if (room.host) { if (ticks % 20 === 0) { all({ t: 'ping' }); for (const p of [...room.people]) if (p.conn && now - p.conn.last > SILENT) { const c = p.conn; c.close(); gone(c); } } if (resumeAt && now > resumeAt) start(); }
+  else if (link) { if (ticks % 20 === 0) link.send({ t: 'ping' }); if (now - link.last > SILENT) return lost(); }
+  if (room.match && room.live) guard(() => room.match.sync(ticks));
+}
+on('settings', e => { if (room.state === 'off' || !['primary', 'secondary', 'builds'].includes(e.key)) return; if (room.host) return; room.send({ t: 'load', load: load() }); });
+addEventListener('pagehide', () => { if (room.state !== 'off') close(); });

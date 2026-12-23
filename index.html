@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="משחק יריות קבוצתי בדפדפן. נכנסים, משחקים עם מי שמחובר, ובוטים משלימים את הקבוצות.">
+<title>קו מגע</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Karantina:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/hud.css">
+<script type="importmap">{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body data-screen="loading">
+<canvas id="view"></canvas>
+<div id="hud" hidden></div>
+<main id="ui"></main>
+<div id="loading" role="status"><p id="loading-text">טוען…</p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

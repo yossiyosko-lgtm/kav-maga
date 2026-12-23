@@ -1,0 +1,94 @@
+import { el } from './dom.js';
+import { scoreboard } from './hud.js';
+import { settings, set } from '../core/settings.js';
+import { WEAPONS, MODES } from '../core/weapons.js';
+import { SLOTS, OPTIONS, picks, build } from '../core/attachments.js';
+import { weaponBench } from '../game/models.js';
+import { on } from '../core/bus.js';
+
+const ui = document.getElementById('ui'); let api, bench;
+export const init = a => { api = a; };
+const btn = (text, onclick, cls = '') => el('button', { className: cls, onclick, type: 'button' }, text);
+function show(name, ...kids) { document.body.dataset.screen = name; ui.replaceChildren(...kids.filter(Boolean)); ui.querySelector('[data-first],button')?.focus({ preventScroll: true }); }
+export const hide = () => show('game');
+const page = (name, title, ...kids) => // leaving the room's screen leaves the room
+  show(name, el('section', { className: 'page' }, el('header', {}, el('h1', {}, title), btn('חזרה', name === 'lobby' ? api.quit : menu, 'quiet')), ...kids));
+const choices = (label, key, opts, after) => el('fieldset', {}, el('legend', {}, label), el('div', { className: 'choices' }, ...opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(settings[key] === v), onclick: e => { set(key, v); for (const b of e.currentTarget.parentNode.children) b.ariaPressed = String(b === e.currentTarget); after?.(); } }, t))));
+const slider = (label, key, min, max, step, fmt) => { const out = el('output', {}, fmt(settings[key])); return el('label', { className: 'slider' }, el('span', {}, label), el('input', { type: 'range', min, max, step, value: settings[key], oninput: e => { set(key, +e.target.value); out.textContent = fmt(settings[key]); } }), out); };
+
+export function menu() {
+  const gun = k => WEAPONS[settings[k]].name;
+  show('menu', el('nav', { className: 'menu' }, el('h1', { className: 'logo' }, 'קו מגע'),
+    el('div', { className: 'links' }, btn('משחק ברשת', lobby), btn('מול בוטים', setup), btn('ציוד ושדרוגים', loadout), btn('מפות', maps), btn('הגדרות', options))),
+    el('p', { className: 'equipped' }, `${settings.name} יוצא עם ${gun('primary')} ו${gun('secondary')}. מפה: ${api.mapName()}`),
+    matchMedia('(hover:none) and (pointer:coarse)').matches && el('p', { className: 'note bad' }, 'המשחק דורש מקלדת ועכבר, ולכן צריך לשחק ממחשב.'));
+}
+// Online room: everyone who enters is in the same room. The first one in chooses the settings and when to start.
+export function lobby() {
+  const { room } = api;
+  if (settings.name === 'שחקן' && room.state === 'off') return askName();
+  page('lobby', 'משחק ברשת', el('div', { className: 'lobby' })); if (room.state === 'off') api.goOnline(); drawLobby();
+}
+function askName() {
+  const go = e => { e.preventDefault(); const n = field.value.trim(); if (!n) return field.focus(); set('name', n); lobby(); }, field = el('input', { type: 'text', maxLength: 14, id: 'name', autocomplete: 'nickname' });
+  page('name', 'משחק ברשת', el('form', { className: 'lobby', onsubmit: go }, el('label', { htmlFor: 'name' }, 'איך יקראו לך? השם יופיע לשחקנים האחרים.'), field, el('button', { type: 'submit', className: 'go' }, 'כניסה'))); field.focus();
+}
+const pickOpt = (label, key, opts) => el('fieldset', {}, el('legend', {}, label), el('div', { className: 'choices' }, ...opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(api.room.opts[key] === v), onclick: () => api.setOpt(key, v) }, t))));
+const LEVELS = [['easy', 'קלה'], ['normal', 'רגילה'], ['hard', 'קשה']];
+function drawLobby() {
+  const box = ui.querySelector('div.lobby'), { room } = api; if (!box) return; const { opts, people } = room, note = room.note && el('p', { className: 'note' + (room.state === 'error' ? ' bad' : ''), role: 'status' }, room.note);
+  if (room.state === 'error') return box.replaceChildren(note, btn('ניסיון נוסף', api.goOnline, 'go')); if (room.state !== 'lobby') return box.replaceChildren(note || el('p', { className: 'note', role: 'status' }, 'מתחברים…'));
+  const bots = Math.max(0, opts.size * 2 - people.length), focus = document.activeElement?.closest?.('.lobby') && document.activeElement.textContent;
+  const list = el('ul', { className: 'people' }, ...people.map((p, i) => el('li', {}, el('strong', {}, p.name), i === 0 && el('span', {}, 'מארח'), p.id === room.id && el('span', {}, 'אני'))));
+  const fill = el('p', {}, bots ? `${people.length === 1 ? 'שחקן אחד' : people.length + ' שחקנים'} בחדר. בוטים ישלימו את ${bots} המקומות הפנויים.` : `${people.length} שחקנים בחדר. אין מקום לבוטים.`);
+  box.replaceChildren(...[note, list, fill, ...(room.host ? [pickOpt('מצב משחק', 'mode', Object.entries(MODES).map(([k, m]) => [k, m.name])), pickOpt('גודל קבוצה', 'size', [2, 4, 6].map(n => [n, `${n} נגד ${n}`])), pickOpt('רמת הבוטים', 'difficulty', LEVELS), btn('התחל משחק', api.startOnline, 'go')]
+    : [el('p', { className: 'waiting' }, room.live ? 'המשחק כבר רץ, נכנסים…' : `ממתינים להתחלה. ההחלטה מתי להתחיל אצל ${people[0]?.name ?? 'המארח'}.`), el('p', { className: 'note' }, `${MODES[opts.mode].name}, ${opts.size} נגד ${opts.size}, בוטים ברמה ${LEVELS.find(l => l[0] === opts.difficulty)?.[1] ?? ''}`)]), btn('ציוד ושדרוגים', () => loadout(lobby), 'quiet')].filter(Boolean));
+  if (focus) [...box.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true });
+}
+on('room', drawLobby);
+function setup() {
+  const brief = el('p', { className: 'brief' }), upd = () => { brief.textContent = MODES[settings.mode].brief; }; upd();
+  page('setup', 'לקרב', choices('מצב משחק', 'mode', Object.entries(MODES).map(([k, m]) => [k, m.name]), upd), brief,
+    choices('גודל קבוצה', 'bots', [2, 4, 6].map(n => [n, `${n} נגד ${n}`])), choices('רמת הבוטים', 'difficulty', [['easy', 'קלה'], ['normal', 'רגילה'], ['hard', 'קשה']]),
+    el('p', { className: 'note' }, `מפה: ${api.mapName()}. המשחק הזה רץ על המחשב הזה בלבד. לשחק עם אחרים: משחק ברשת.`), btn('התחל קרב', api.start, 'go'));
+}
+// Weapons and their upgrades. Everything is saved right away and stays between matches.
+const STATS = [['נזק', w => w.dmg * w.pellets, 1, v => Math.round(v), 140], ['קצב אש', w => w.rpm, 1, v => Math.round(v), 900], ['טווח', w => w.range, 1, v => Math.round(v) + ' מ׳', 245], ['דיוק בכיוון', w => 1 / (w.adsSpread + .004), 1, null, 236], ['יציבות', w => 1 / w.recoil, 1, null, 155],
+  ['מהירות כיוון', w => w.adsTime, -1, v => v.toFixed(2) + ' ש׳', .1], ['טעינה', w => w.reload, -1, v => v.toFixed(1) + ' ש׳', .9], ['מחסנית', w => w.mag, 1, v => v, 48], ['ניידות', w => w.move, 1, v => Math.round(v * 100) + '%', 1.15], ['שקט', w => 1 / w.noise, 1, null, 1 / 13]];
+function loadout(back) {
+  back = typeof back === 'function' ? back : menu;
+  bench ??= settings.primary; if (WEAPONS[bench].slot === 1) bench = settings.primary; let tiles = []; const guns = el('div', { className: 'choices guns' }), stats = el('div', { className: 'stats' }), about = el('p', { className: 'about' }), sides = [el('div', { className: 'slots' }), el('div', { className: 'slots' })], stage = el('div', { className: 'stage' });
+  const pickGun = id => { bench = id; set(WEAPONS[id].slot === 1 ? 'primary' : 'secondary', id); draw(); };
+  const fit = (slot, key) => { set('builds', { ...settings.builds, [bench]: { ...picks(bench, settings.builds[bench]), [slot]: key } }); draw(); tiles.find(t => t.slot === slot && t.key === key)?.el.parentNode.focus({ preventScroll: true }); };
+  const row = ([name, get, good, show, full], w, base) => { const v = get(w), b = get(base), change = Math.round((v / b - 1) * 100), better = change * good > 0, len = x => Math.min(1, good > 0 ? x / full : full / x) * 100;
+    return el('div', { className: 'stat' }, el('span', {}, name), el('div', { className: 'track' }, el('i', { style: `width:${len(v)}%` }), change !== 0 && el('u', { className: better ? 'up' : 'down', style: `right:${Math.min(len(v), len(b))}%;width:${Math.abs(len(v) - len(b))}%` })), el('span', { className: 'val' }, show ? show(v) : ''), el('b', { className: change ? (better ? 'up' : 'down') : '' }, change ? `${change > 0 ? '+' : '−'}${Math.abs(change)}%` : '')); };
+  const draw = () => {
+    const base = WEAPONS[bench], now = picks(bench, settings.builds[bench]), w = build(bench, now), stock = build(bench);
+    guns.replaceChildren(...Object.entries(WEAPONS).map(([id, x]) => el('button', { type: 'button', ariaPressed: String(id === bench), onclick: () => pickGun(id) }, el('strong', {}, x.name), el('small', {}, x.kind))));
+    about.textContent = `${base.name}, ${base.kind}. ${w.mag} כדורים במחסנית ועוד ${w.start} בתיק.`;
+    stats.replaceChildren(...STATS.map(d => row(d, w, stock)));
+    tiles = []; const sets = Object.entries(OPTIONS[bench]).map(([slot, list]) => el('fieldset', {}, el('legend', {}, SLOTS[slot]), el('div', { className: 'mods' }, ...Object.entries(list).map(([key, a]) => {
+      const pic = el('span', { className: 'pic' }); tiles.push({ el: pic, slot, key });
+      return el('button', { type: 'button', ariaPressed: String(now[slot] === key), onclick: () => fit(slot, key) }, pic, el('strong', {}, a.name), a.con ? [el('small', { className: 'pro' }, a.pro), el('small', { className: 'con' }, a.con)] : el('small', {}, a.pro)); }))));
+    sides[0].replaceChildren(...sets.slice(0, 2)); sides[1].replaceChildren(...sets.slice(2));
+  };
+  draw(); const reset = btn('הסרת כל השדרוגים מהנשק', () => { const { [bench]: _, ...rest } = settings.builds; set('builds', rest); draw(); }, 'quiet');
+  show('loadout', el('section', { className: 'armory' }, el('header', {}, el('h1', {}, 'ציוד ושדרוגים'), guns, btn('חזרה', back, 'quiet')), el('div', { className: 'bench' }, sides[0], el('div', { className: 'show' }, stage, about, stats, reset), sides[1]), weaponBench(stage, () => bench, () => tiles)));
+}
+function maps() {
+  const msg = el('p', { className: 'note', role: 'status' }), scale = el('input', { type: 'number', value: 1, min: .001, step: 'any', id: 'scale' });
+  const run = async def => { msg.className = 'note'; msg.textContent = 'טוען מפה…'; try { const i = await api.loadMap(def); msg.textContent = `המפה נטענה: ${i.size[0]}×${i.size[2]} מטר, גובה ${i.size[1]}, ${i.tris.toLocaleString('he')} משולשים. ${i.marked ? 'נמצאו נקודות לידה מסומנות.' : 'אין נקודות לידה מסומנות, אז הן נבחרו אוטומטית.'}`; } catch (e) { console.error(e); msg.className = 'note bad'; msg.textContent = `המפה לא נטענה: ${e.message}`; } };
+  let file; const again = btn('טען שוב בקנה המידה הזה', () => file && run({ id: 'file', name: file.name, file, scale: +scale.value || 1 }), 'quiet');
+  const take = f => { if (!f) return; if (!/\.glb$/i.test(f.name)) { msg.className = 'note bad'; msg.textContent = 'צריך קובץ GLB. אפשר לייצא כזה מ־Blender דרך File, Export, glTF 2.0.'; return; } file = f; run({ id: 'file', name: f.name, file: f, scale: +scale.value || 1 }); };
+  const drop = el('label', { className: 'drop', ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); } }, el('strong', {}, 'גררו לכאן מפת GLB'), el('span', {}, 'או לחצו לבחירת קובץ'), el('input', { type: 'file', accept: '.glb', onchange: e => take(e.target.files[0]) }));
+  page('maps', 'מפות', el('div', { className: 'choices' }, ...api.maps().map(m => btn(m.name, () => run(m)))), drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (1 = יחידה היא מטר, 0.01 = סנטימטר)'), scale, again), msg);
+}
+function controls() {
+  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+}
+const optionBody = () => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
+  slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),
+  choices('איכות גרפיקה', 'quality', [['low', 'נמוכה'], ['mid', 'בינונית'], ['high', 'גבוהה']]), choices('צבע אויב', 'enemyColor', [['red', 'אדום'], ['yellow', 'צהוב'], ['magenta', 'מג׳נטה']]), el('h2', {}, 'מקשים'), controls()];
+function options() { page('options', 'הגדרות', ...optionBody()); }
+export function pause() { show('pause', el('section', { className: 'page' }, el('header', {}, el('h1', {}, api.room.match ? 'תפריט' : 'הפסקה')), api.room.match && el('p', {}, 'המשחק ברשת ממשיך לרוץ בזמן שהתפריט פתוח.'), el('div', { className: 'row' }, btn('המשך', api.resume, 'go'), btn('צא מהקרב', api.quit, 'quiet')), ...optionBody())); }
+export function end(s, winner) { show('end', el('section', { className: 'result ' + (winner ? (winner === s.me.team ? 'ally' : 'foe') : '') }, el('h1', {}, !winner ? 'תיקו' : winner === s.me.team ? 'ניצחון' : 'הפסד'), scoreboard(s), el('div', { className: 'row' }, s.online ? btn('חזרה לחדר', api.toLobby, 'go') : btn('קרב נוסף', api.start, 'go'), btn('לתפריט', api.quit, 'quiet')))); }
