@@ -114,7 +114,10 @@ export class Soldier extends Rig {
     const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready), .115).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);
     const aim = euler(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, down * .35 + (r < 0 ? -r * .45 : 0), this.ln * .2); // muzzle lowered when nobody is around
     const fwd = V(0, 0, 1).applyQuaternion(aim); this.weapon.position.copy(pocket).addScaledVector(fwd, w.butt - this.kick * .035).add(V(0, -.02 - down * .05, 0)); this.weapon.quaternion.copy(aim).multiply(Q().setFromAxisAngle(Y, Math.PI));
-    const act = s.reload ? reloadPose(w, s.reload, s.empty) : rest(w); movePart(this.weapon, act); this.tilt = damp(this.tilt ?? 0, act.tilt, 12, dt); this.weapon.quaternion.multiply(euler(this.tilt * .25, this.tilt * .25, -this.tilt * .3)); this.hands(this.weapon, act); this.flush(); this.model.updateWorldMatrix(true, false); this.measure();
+    const act = s.reload ? reloadPose(w, s.reload, s.empty) : rest(w);
+    // left arm swings a grenade
+    if (s.toss < 1 && !s.reload) { const t = s.toss, on = Math.min(1, t * 7) * Math.min(1, (1 - t) * 4), k = Math.min(1, Math.max(0, t - .15) * 2.6), to = [-.28 + .1 * k, .32 - .12 * k, .3 - .85 * k]; act.l = act.l.map((v, i) => v + (to[i] - v) * on); act.lk = on; }
+    movePart(this.weapon, act); this.tilt = damp(this.tilt ?? 0, act.tilt, 12, dt); this.weapon.quaternion.multiply(euler(this.tilt * .25, this.tilt * .25, -this.tilt * .3)); this.hands(this.weapon, act); this.flush(); this.model.updateWorldMatrix(true, false); this.measure();
   }
   leg(side, hip, knee, foot, pole) {
     const mk = (a, b, n, c) => { const d = b.clone().sub(a).normalize(), rest = REST[c].clone().sub(REST[n]).normalize(); this.set(n, ortho(d, pole).multiply(ortho(rest, V(0, 0, 1)).invert())); };

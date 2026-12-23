@@ -11,6 +11,13 @@
 - `snapshot.me.lean`: -1 (left) to 1 (right). `snapshot.me.hint`: '', 'wall' (can hug a wall here) or 'cover' (hugging one).
 - `snapshot.drops`: positions of ammunition left by dead players.
 
+## Health, equipment and squads
+Health, equipment and match types are in js/core/rules.js: `HEALTH` 150 in parts of `PART` 50. Resting fills only the part that is broken; a bandage fills everything. Never write 100 as full health.
+- `snapshot.me`: `hp`, `hpMax`, `parts`, `kits` / `frag` / `smoke` (how many are left), `heal` (0..1 while bandaging), `arm` (null, 'frag' or 'smoke' in hand), `haze` (0..1 inside smoke), `watching` (whose shoulder the camera is behind after death in rounds, or undefined).
+- `snapshot.squad`: `kind` '', 'follow' or 'go', and `n` bots listening. `snapshot.players[].squad`: this bot listens to me.
+- `snapshot.round`: null, or `{ n, left: { a, b }, over }`. In rounds `flags` is empty until the point in the middle opens.
+- Import MODES from js/core/rules.js, not from js/core/weapons.js.
+
 ## Online
 `new Match(world, { net, people, mode, size, difficulty, resume })` at the host, `{ net, client: true, ...briefing }` at a guest. The message formats are in js/net/sync.js.
 The host decides health, deaths, score, bots, flags and drops. A guest decides only his own movement and reports whom he hit; the host computes the damage from its own weapon table.
@@ -35,7 +42,11 @@ The player's picks are `settings.builds[id] = { sight, barrel, mag, grip }`. A s
 | points | amount, text |
 | streak | id, name, key |
 | used | id |
-| ammo | amount (I picked up bullets) |
+| ammo | amount (I picked up bullets), kit (and a bandage) |
+| round | winner: 'a', 'b' or null (a round is over) |
+| fresh | round (the next round is about to start) |
+| point | none (the point in the middle opened) |
+| squad | kind 'follow', 'go' or 'free', n (bots that obeyed my command) |
 | choose | id (UI to match: weapon picked while dead, main.js calls `match.choose(id)`) |
 | capture | id 'a', 'b' or 'c', team |
 

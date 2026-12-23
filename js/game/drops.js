@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { emit } from '../core/bus.js';
+import { KITS } from '../core/rules.js';
 import { play } from '../core/audio.js';
 const MAX = 18, LIFE = 30, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), none = new THREE.Matrix4().makeScale(0, 0, 0);
 function pouch() {
@@ -17,9 +18,9 @@ export class Drops {
     this.box = mk(pouch(), new THREE.MeshLambertMaterial({ vertexColors: true })); const ring = new THREE.RingGeometry(.36, .44, 28); ring.rotateX(-Math.PI / 2); this.ring = mk(ring, new THREE.MeshBasicMaterial({ color: 0xffc24b, transparent: true, opacity: .8, depthWrite: false }));
   }
   add(p) {
-    const bullets = {}; let mags = 0; for (const g of p.guns) { const n = g.mag + g.reserve; if (n > 0) { bullets[g.id] = n; mags += n / g.w.size; } } if (!mags) return;
+    const bullets = {}; let mags = 0; for (const g of p.guns) { const n = g.mag + g.reserve; if (n > 0) { bullets[g.id] = n; mags += n / g.w.size; } } if (!mags && !p.kits) return;
     const feet = this.m.feet(p), hit = this.m.world.ray(feet.clone().add(V(0, .5, 0)), V(0, -1, 0), 14); if (!hit) return; feet.y = hit.position.y;
-    if (this.list.length >= MAX) this.list.shift(); this.list.push({ pos: feet, bullets, t: LIFE, turn: Math.random() * 6 }); this.rev++;
+    if (this.list.length >= MAX) this.list.shift(); this.list.push({ pos: feet, bullets, kit: p.kits > 0, t: LIFE, turn: Math.random() * 6 }); this.rev++;
   }
   // Online guests only draw the packs: the host decides who picks up what
   show(list) { this.list = list.slice(-MAX).map(([x, y, z, turn, t]) => ({ pos: V(x, y, z), turn, t, bullets: {} })); this.drawn = 1; }
@@ -35,10 +36,10 @@ export class Drops {
   update(dt) {
     const m = this.m, up = V(0, 1, 0), q = new THREE.Quaternion(), mt = new THREE.Matrix4(); if (!this.list.length && !this.drawn) return;
     for (const k of this.list) { k.t -= dt; if (!m.client) for (const p of m.players) {
-      if (!p.alive || m.now < (p.noPick ?? 0) || !Object.keys(k.bullets).length || Math.hypot(p.cap.start.x - k.pos.x, p.cap.start.z - k.pos.z) > 1.05 || Math.abs(p.cap.start.y - .35 - k.pos.y) > 1.1) continue;
-      const had = p.guns.map(g => g.reserve), n = this.give(p, k); if (n && p.remote) { p.noPick = m.now + .5; m.net.to(p.id, { t: 'ammo', add: p.guns.map((g, i) => g.reserve - had[i]) }); } // wait until his own browser knows
-      if (n && p === m.me) { emit('ammo', { amount: n }); play('reload', .8); } } }
-    const count = this.list.length; this.list = this.list.filter(k => k.t > 0 && (m.client || Object.keys(k.bullets).length)); if (this.list.length !== count) this.rev++;
+      if (!p.alive || m.now < (p.noPick ?? 0) || (!Object.keys(k.bullets).length && !k.kit) || Math.hypot(p.cap.start.x - k.pos.x, p.cap.start.z - k.pos.z) > 1.05 || Math.abs(p.cap.start.y - .35 - k.pos.y) > 1.1) continue;
+      const had = p.guns.map(g => g.reserve), n = this.give(p, k), kit = k.kit && p.kits < (p.bot ? 1 : KITS); if (kit) { p.kits++; k.kit = false; } if ((n || kit) && p.remote) { p.noPick = m.now + .5; m.net.to(p.id, { t: 'ammo', add: p.guns.map((g, i) => g.reserve - had[i]), kit }); } // wait until his own browser knows
+      if ((n || kit) && p === m.me) { emit('ammo', { amount: n, kit }); play('reload', .8); } } }
+    const count = this.list.length; this.list = this.list.filter(k => k.t > 0 && (m.client || k.kit || Object.keys(k.bullets).length)); if (this.list.length !== count) this.rev++;
     for (let i = 0; i < MAX; i++) { const k = this.list[i]; if (!k) { this.box.setMatrixAt(i, none); this.ring.setMatrixAt(i, none); continue; } const out = Math.min(1, k.t / 1.5), beat = (1 + Math.sin(m.now * 4) * .07) * out; this.box.setMatrixAt(i, mt.compose(k.pos, q.setFromAxisAngle(up, k.turn), V(out, out, out))); this.ring.setMatrixAt(i, mt.compose(k.pos.clone().add(V(0, .03, 0)), q, V(beat, 1, beat))); }
     this.box.instanceMatrix.needsUpdate = this.ring.instanceMatrix.needsUpdate = true; this.drawn = this.list.length;
   }

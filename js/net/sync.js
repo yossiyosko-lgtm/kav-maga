@@ -2,6 +2,7 @@
 // health, deaths, scores, bots, flags and dropped ammunition belong to the host. A guest reports whom it hit; the host works out the damage from its own weapon table.
 import * as THREE from 'three';
 import { WEAPONS } from '../core/weapons.js';
+import { HEALTH, HEAL, NADES } from '../core/rules.js';
 import { picks } from '../core/attachments.js';
 import { emit } from '../core/bus.js';
 import { play } from '../core/audio.js';
@@ -14,9 +15,9 @@ export const cleanLoad = l => { const p = own(l?.primary) && WEAPONS[l.primary].
 export const cleanGuns = g => (Array.isArray(g) ? g : []).slice(0, 2).filter(x => own(x?.[0])).map(([id, p]) => [id, picks(id, p)]);
 
 function bits(M, p) {
-  const me = p === M.me; return (p.ground ? G : 0) | (p.sprint ? RUN : 0) | ((me ? p.ads > .2 || M.now - p.lastShot < 2 : p.engaged) ? AIM : 0) | (p.reload > 0 || p.loading ? LOAD : 0) | (p.slide > 0 || p.sliding ? SLIDE : 0) | (p.alive ? ALIVE : 0) | (M.now < p.seenUntil ? SEEN : 0) | (M.now < p.shield ? SAFE : 0);
+  const me = p === M.me; return (p.ground ? G : 0) | (p.sprint ? RUN : 0) | ((me ? p.ads > .2 || M.now - p.lastShot < 2 : p.engaged) ? AIM : 0) | (p.reload > 0 || p.heal > 0 || p.loading ? LOAD : 0) | (p.slide > 0 || p.sliding ? SLIDE : 0) | (p.alive ? ALIVE : 0) | (M.now < p.seenUntil ? SEEN : 0) | (M.now < p.shield ? SAFE : 0);
 }
-const pack = (M, p) => [p.n, ...vec(p.cap.start), c3(wrap(p.yaw)), c3(p.pitch ?? 0), c2(p.low), bits(M, p), p.slot, Math.ceil(p.hp), Math.round(p.armor), c2(p.lean || 0)];
+const pack = (M, p) => [p.n, ...vec(p.cap.start), c3(wrap(p.yaw)), c3(p.pitch ?? 0), c2(p.low), bits(M, p), p.slot, Math.ceil(clamp(p.hp / HEALTH, 0, 1) * 127), Math.round(p.armor), c2(p.lean || 0)];
 // The state of everybody as bytes: 16 per player, a quarter of the same thing as text. This is nearly all of the traffic, so it decides who can play on a weak line.
 const PH = ['countdown', 'live', 'ended'], TEAM = [null, 'a', 'b'];
 function packAll(M) {
@@ -74,6 +75,9 @@ export function fromPlayer(M, id, m) {
     [[m0, r0], [m1, r1]].forEach(([a, r], i) => { const g = p.guns[i]; g.mag = clamp(a | 0, 0, g.w.mag + 1); g.reserve = clamp(r | 0, 0, g.w.reserve); }); return;
   }
   if (m.t === 'load') p.load = m.load;
+  else if (m.t === 'heal') { if (p.alive && p.kits > 0 && p.hp < HEALTH && M.now - (p.healAt ?? -9) > HEAL * .8) { p.kits--; p.healAt = M.now; p.hp = HEALTH; } }
+  else if (m.t === 'nade') { if (!p.alive || M.phase !== 'live' || !Object.hasOwn(NADES, m.k) || !fine(m.at, 3) || !fine(m.v, 3)) return; const at = V(...m.at), v = V(...m.v).clampLength(0, 24); if (at.distanceTo(M.eye(p)) < 4) M.gear.toss(p, m.k, at, v); }
+  else if (m.t === 'order') { if (p.alive && M.phase === 'live' && ['follow', 'go', 'free'].includes(m.k) && (m.k !== 'go' || fine(m.at, 3))) M.bots.command(p, m.k, m.k === 'go' ? V(...m.at) : null); }
   else if (m.t === 'deploy') p.eager = true; // back into the fight as soon as the rules allow
   else if (m.t === 'fall' && p.alive) M.hurt(p, 999, null, 'body');
   else if (m.t === 'streak') M.useStreak(m.id, p);
@@ -90,17 +94,23 @@ export function fromHost(M, m) {
   const who = n => M.players.find(p => p.n === n); if (m.bin) m = unpackAll(m.bin);
   if (m.p && m.T !== undefined) {
     if (m.T <= (M.newest ?? -1)) return; M.newest = m.T; M.time = m.t; M.countdown = m.c; M.scores = { a: +m.s[0], b: +m.s[1] }; if (m.ph === 'live' && M.phase === 'countdown') { M.phase = 'live'; emit('start'); }
-    for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9]; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; } } else if (p.alive && a[7] & ALIVE) note(M, p, M.src, m.T, a.slice(1)); }
-    m.f.forEach((f, i) => { const o = M.flags[i]; if (o) { o.owner = f[0]; o.progress = +f[1]; o.by = f[2]; o.contested = f[3]; } }); return;
+    for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9] / 127 * HEALTH; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; } } else if (p.alive && a[7] & ALIVE) note(M, p, M.src, m.T, a.slice(1)); }
+    if (m.f.length && m.ph === 'live') M.openPoint(); m.f.forEach((f, i) => { const o = M.flags[i]; if (o) { o.owner = f[0]; o.progress = +f[1]; o.by = f[2]; o.contested = f[3]; } }); return;
   }
   if (m.x) { const p = who(m.x[0]); if (p) showShot(M, p, triples(m.x.slice(3)), !!m.x[1], !!m.x[2]); return; }
   if (m.t === 'spawn') { const p = who(m.n); if (p && fine(m.at, 4)) M.place(p, V(m.at[0], m.at[1], m.at[2]), m.at[3], cleanGuns(m.g), m.life); }
   else if (m.t === 'kill') { const p = who(m.v), by = who(m.b); if (!p?.alive) return; if (by === M.me) { emit('hit', { head: m.h, kill: true }); play('kill'); } M.kill(p, by ?? null, String(m.w).slice(0, 20), !!m.h, fine(m.d, 3) ? V(...m.d) : V(), fine(m.at, 3) ? V(...m.at) : null, +m.dm || 30); }
   else if (m.t === 'hurt') { M.me.hp = +m.hp; M.me.armor = +m.a; M.felt(who(m.b)); }
   else if (m.t === 'cap') { const f = M.flags.find(f => f.id === m.id); if (f) { f.owner = m.team; M.captured(f, m.team); } }
-  else if (m.t === 'ammo') { m.add.forEach((n, i) => { const g = M.me.guns[i]; if (g) g.reserve = Math.min(g.w.reserve, g.reserve + (n | 0)); }); emit('ammo', { amount: m.add[0] + m.add[1] }); play('reload', .8); }
+  else if (m.t === 'ammo') { m.add.forEach((n, i) => { const g = M.me.guns[i]; if (g) g.reserve = Math.min(g.w.reserve, g.reserve + (n | 0)); }); if (m.kit) M.me.kits++; emit('ammo', { amount: m.add[0] + m.add[1], kit: !!m.kit }); play('reload', .8); }
   else if (m.t === 'drops') M.drops.show(m.l.filter(a => fine(a, 5)));
   else if (m.t === 'board') for (const [n, k, d, s] of m.l) { const p = who(n); if (p) { p.kills = +k; p.deaths = +d; p.score = +s; } }
   else if (m.t === 'roster') M.setRoster(m.list);
+  else if (m.t === 'nade') { const p = who(m.n); if (p && Object.hasOwn(NADES, m.k) && fine(m.at, 3) && fine(m.v, 3)) M.gear.shown(m.id, p, m.k, V(...m.at), V(...m.v)); }
+  else if (m.t === 'boom') { if (Object.hasOwn(NADES, m.k) && fine(m.at, 3)) M.gear.boom(m.id, m.k, V(...m.at), who(m.n)); }
+  else if (m.t === 'squad') M.obeyed(m.k, m.men, fine(m.at, 3) ? V(...m.at) : null);
+  else if (m.t === 'mark') { emit('hit', { kill: !!m.kill }); play('hit'); }
+  else if (m.t === 'round') M.roundOver(m.w);
+  else if (m.t === 'fresh') { M.newest = Math.max(M.newest ?? -1, +m.T); M.round = +m.n || 1; M.fresh(); }
   else if (m.t === 'end') M.finish(m.winner);
 }

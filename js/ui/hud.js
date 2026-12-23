@@ -6,7 +6,7 @@ import { settings } from '../core/settings.js';
 import { STREAKS, WEAPONS } from '../core/weapons.js';
 import { weaponThumbs } from '../game/models.js';
 
-const root = document.getElementById('hud'), R = {};
+const root = document.getElementById('hud'), R = {}, KIT = [['kits', 'H', 'חבישה'], ['frag', 'G', 'רימון רסס'], ['smoke', 'T', 'רימון עשן']];
 const put = (n, v) => { if (n._v !== v) n.textContent = n._v = v; };
 const ref = (k, cls, ...kids) => (R[k] = el('div', { className: cls }, ...kids));
 let last = null, subs = [], timers = new Set();
@@ -20,9 +20,10 @@ export function mount() {
     ref('hurt', 'hurt'), ref('scope', 'scope'), ref('tags', 'tags'), ref('world', 'world'), ref('dirs', 'dirs'),
     el('div', { className: 'cross' }, ...['t', 'b', 'l', 'r'].map(k => ref('c' + k, 'c-' + k))), ref('mark', 'mark', el('i'), el('i'), el('i'), el('i')),
     el('div', { className: 'tl' }, R.map, ref('feed', 'feed')),
-    el('div', { className: 'top' }, ref('sa', 'score ally'), el('div', { className: 'mid' }, ref('time', 'time'), ref('mode', 'mode'), ref('ping', 'ping'), ref('flagrow', 'flagrow')), ref('sb', 'score foe')),
-    ref('hint', 'hint'), ref('points', 'points'), ref('banner', 'banner'),
-    el('div', { className: 'vitals' }, ref('hpn', 'hpn'), el('div', { className: 'bars' }, ref('armor', 'bar armor', el('i')), ref('hp', 'bar hp', el('i')))),
+    el('div', { className: 'top' }, ref('sa', 'score ally'), el('div', { className: 'mid' }, ref('time', 'time'), ref('mode', 'mode'), ref('ping', 'ping'), ref('flagrow', 'flagrow'), ref('left', 'left')), ref('sb', 'score foe')),
+    ref('hint', 'hint'), ref('doing', 'doing', el('span'), el('div', {}, el('i'))), ref('points', 'points'), ref('banner', 'banner'),
+    el('div', { className: 'vitals' }, ref('squad', 'squad'), el('div', { className: 'kit' }, ...KIT.map(([k, key, name]) => ref('k_' + k, 'item', el('b', {}, key), el('span', {}, name), el('em')))),
+      el('div', { className: 'body' }, ref('hpn', 'hpn'), el('div', { className: 'bars' }, ref('armor', 'bar armor', el('i')), ref('hp', 'bar hp', el('i'))))),
     el('div', { className: 'arms' }, el('div', { className: 'streaks' }, ...STREAKS.map(s => ref('st_' + s.id, 'streak', el('b', {}, s.key), el('span', {}, s.name), el('em')))),
       el('div', { className: 'ammo' }, ref('mag', 'mag'), el('div', {}, ref('reserve', 'reserve'), ref('wname', 'wname'))), ref('reload', 'reload', el('i'))),
     ref('death', 'death', ref('fell', 'fell'), ref('pick', 'pick'), ref('back', 'back')), ref('board', 'board'));
@@ -32,20 +33,23 @@ export function mount() {
   subs = [
     on('kill', kill), on('hit', e => { R.mark.className = 'mark' + (e.blocked ? ' blocked' : e.kill ? ' kill' : e.head ? ' head' : ''); void R.mark.offsetWidth; R.mark.classList.add('go'); }),
     on('points', e => { const n = el('div', {}, el('b', {}, '+' + e.amount), ' ' + e.text); R.points.prepend(n); later(() => n.remove(), 1500); }),
-    on('ammo', e => { const n = el('div', { className: 'ammo-in' }, el('b', {}, '+' + e.amount), ' כדורים'); R.points.prepend(n); later(() => n.remove(), 1700); }),
+    on('ammo', e => { const n = el('div', { className: 'ammo-in' }, el('b', {}, '+' + e.amount), e.amount ? ' כדורים' : ''); if (e.kit) n.append(el('b', {}, e.amount ? '  +1' : '+1'), ' תחבושת'); if (!e.amount) n.firstChild.remove(); R.points.prepend(n); later(() => n.remove(), 1700); }),
     on('damage', damage), on('streak', e => banner(`${e.name} מוכן`, `לחצו ${e.key} להפעלה`)),
-    on('start', () => banner(last?.modeName ?? '', last?.mode === 'dom' ? 'כבשו והחזיקו בנקודות' : 'חסלו את היריב')),
-    on('capture', e => banner(e.team === last.me.team ? `נקודה ${LETTER[e.id]} בידינו` : `איבדנו את נקודה ${LETTER[e.id]}`, '', e.team === last.me.team ? 'ally' : 'foe')),
+    on('start', () => banner(last?.round ? `סבב ${last.round.n}` : last?.modeName ?? '', last?.round ? 'מי שנופל מחכה לסבב הבא' : last?.mode === 'dom' ? 'כבשו והחזיקו בנקודות' : 'חסלו את היריב')),
+    on('round', e => { if (!last) return; const us = e.winner === last.me.team; banner(!e.winner ? 'הסבב בתיקו' : us ? 'הסבב שלנו' : 'הסבב שלהם', '', !e.winner ? '' : us ? 'ally' : 'foe'); }), on('fresh', () => { R.banner._n = 0; }), on('point', () => last && banner('הנקודה נפתחה', 'מי שכובש אותה לוקח את הסבב')),
+    on('squad', e => { const n = e.n, men = n === 1 ? 'לוחם אחד' : `${n} לוחמים`; toast(e.kind === 'free' ? 'הלוחמים משוחררים' : !n ? 'אין לוחם פנוי בקרבת מקום' : e.kind === 'follow' ? `${men} באים אחריך` : `${men} בדרך לנקודה`); }),
+    on('capture', e => last && banner(e.team === last.me.team ? `נקודה ${LETTER[e.id]} בידינו` : `איבדנו את נקודה ${LETTER[e.id]}`, '', e.team === last.me.team ? 'ally' : 'foe')),
   ];
 }
 export function unmount() { subs.forEach(f => f()); subs = []; timers.forEach(clearTimeout); timers.clear(); root.replaceChildren(); root.hidden = true; last = null; }
 
 const side = t => (t === last?.me.team ? 'ally' : 'foe');
 function kill(e) {
-  const n = el('div', { className: (e.by?.me || e.victim.me) ? 'mine' : '' }, e.by && el('span', { className: side(e.by.team) }, e.by.name), el('em', {}, e.by ? e.weapon + (e.head ? ' ◎' : '') : 'נפילה'), el('span', { className: side(e.victim.team) }, e.victim.name));
+  const n = el('div', { className: (e.by?.me || e.victim.me) ? 'mine' : '' }, e.by && el('span', { className: side(e.by.team) }, e.by.name), el('em', {}, e.by ? e.weapon + (e.head ? ' ◎' : '') : e.weapon || 'נפילה'), el('span', { className: side(e.victim.team) }, e.victim.name));
   R.feed.append(n); while (R.feed.children.length > 5) R.feed.firstChild.remove(); later(() => n.remove(), 6000);
 }
 function banner(a, b = '', cls = '') { const n = el('div', { className: cls }, el('strong', {}, a), b && el('span', {}, b)); R.banner.replaceChildren(n); later(() => n.remove(), 2600); }
+function toast(text) { const n = el('div', { className: 'order' }, text); R.points.prepend(n); later(() => n.remove(), 1900); }
 function damage(e) {
   R.hurt.classList.remove('go'); void R.hurt.offsetWidth; R.hurt.classList.add('go');
   if (!e.from || !last) return;
@@ -56,12 +60,16 @@ function damage(e) {
 const proj = new THREE.Vector3();
 export function render(s, world, showBoard) {
   last = s; const m = s.me, w = m.weapon, foe = m.team === 'a' ? 'b' : 'a';
-  put(R.sa, String(Math.floor(s.scores[m.team]))); put(R.sb, String(Math.floor(s.scores[foe]))); put(R.time, clock(s.timeLeft)); put(R.mode, `${s.modeName} · עד ${s.limit}`);
+  put(R.sa, String(Math.floor(s.scores[m.team]))); put(R.sb, String(Math.floor(s.scores[foe]))); put(R.time, clock(s.timeLeft)); put(R.mode, s.round ? `סבב ${s.round.n} · מנצחים ב־${s.limit}` : `${s.modeName} · עד ${s.limit}`);
+  if (s.round) { const k = `${s.round.left[m.team]}/${s.round.left[foe]}`; if (R.left._v !== k) { R.left._v = k; const pips = (t, cls) => el('span', { className: cls }, ...s.players.filter(p => p.team === t).sort((a, b) => b.alive - a.alive).map(p => el('i', { className: p.alive ? '' : 'out' }))); R.left.replaceChildren(pips(m.team, 'ally'), pips(foe, 'foe')); } }
   put(R.ping, s.ping ? `השהיה ${s.ping}` : ''); R.ping.classList.toggle('bad', s.ping > 220);
-  put(R.hint, !m.alive || !m.hint || m.ads > .2 ? '' : m.hint === 'cover' ? 'עכבר ימני ליד פינה: הצצה. V: לעזוב את הקיר' : 'V: היצמדות לקיר');
+  put(R.hint, m.arm ? 'משחררים וזורקים. עכבר ימני: ביטול' : m.alive && !m.heal && m.kits && m.hp < m.hpMax * .5 ? 'H: חבישה' : !m.alive || !m.hint || m.ads > .2 ? '' : m.hint === 'cover' ? 'עכבר ימני ליד פינה: הצצה. V: לעזוב את הקיר' : 'V: היצמדות לקיר');
   R.time.classList.toggle('low', s.timeLeft < 30);
-  put(R.hpn, String(Math.ceil(m.hp))); R.hp.firstChild.style.width = m.hp + '%'; R.armor.firstChild.style.width = m.armor + '%'; R.armor.style.visibility = m.armor > 0 ? '' : 'hidden';
-  R.hp.classList.toggle('low', m.hp < 35); R.hurt.style.setProperty('--low', m.alive ? Math.max(0, (50 - m.hp) / 50) : 0);
+  put(R.hpn, String(Math.ceil(m.hp))); R.hp.firstChild.style.width = m.hp / m.hpMax * 100 + '%'; R.hp.style.setProperty('--n', m.parts); R.armor.firstChild.style.width = m.armor + '%'; R.armor.style.visibility = m.armor > 0 ? '' : 'hidden';
+  R.hp.classList.toggle('low', m.hp < m.hpMax * .34); R.hurt.style.setProperty('--low', m.alive ? Math.max(0, 1 - m.hp / (m.hpMax * .4)) : 0);
+  for (const [k] of KIT) { const n = R['k_' + k]; n.classList.toggle('none', !m[k]); n.classList.toggle('on', k === 'kits' ? m.heal > 0 : m.arm === k); put(n.lastChild, String(m[k])); }
+  put(R.squad, s.squad.n ? (s.squad.kind === 'go' ? `${s.squad.n} בעמדה. Z: אליי` : `${s.squad.n} איתך. Z: שחרור`) : 'Z: לוחמים אחריי. X: שליחה לנקודה'); R.squad.classList.toggle('on', s.squad.n > 0);
+  R.doing.hidden = !m.heal; if (m.heal) { put(R.doing.firstChild, 'חובשים'); R.doing.lastChild.firstChild.style.width = m.heal * 100 + '%'; }
   put(R.mag, String(w.mag)); put(R.reserve, String(w.reserve)); put(R.wname, w.name); R.mag.classList.toggle('low', w.mag <= w.magSize * .25);
   R.reload.style.visibility = w.reload ? '' : 'hidden'; R.reload.firstChild.style.width = w.reload * 100 + '%';
   for (const st of STREAKS) { const n = R['st_' + st.id], ready = m.ready.includes(st.id); n.classList.toggle('ready', ready); put(n.lastChild, ready ? '' : `${Math.min(m.streak, st.kills)}/${st.kills}`); }
@@ -71,33 +79,35 @@ export function render(s, world, showBoard) {
   R.ct.style.transform = `translateY(${-gap}px)`; R.cb.style.transform = `translateY(${gap}px)`; R.cl.style.transform = `translateX(${-gap}px)`; R.cr.style.transform = `translateX(${gap}px)`;
   R.scope.hidden = !(w.optic && m.ads > .9); if (w.optic) R.scope.className = 'scope ' + w.optic;
   R.death.hidden = m.alive; root.classList.toggle('fallen', !m.alive);
-  if (!m.alive) picker(m);
-  if (s.phase === 'countdown') { const t = Math.max(1, Math.ceil(s.countdown)); if (R.banner._n !== t) { R.banner._n = t; banner(String(t), 'הקרב מתחיל'); } }
-  flags(s, world); if (s.online) tags(s, world); minimap(s, world.minimap);
+  if (!m.alive) picker(m, s.round);
+  if (s.phase === 'countdown') { const t = Math.max(1, Math.ceil(s.countdown)); if (R.banner._n !== t) { R.banner._n = t; banner(String(t), s.round ? `סבב ${s.round.n} מתחיל` : 'הקרב מתחיל'); } }
+  flags(s, world); tags(s, world); minimap(s, world.minimap);
   R.board.hidden = !showBoard; if (showBoard && (!R.board._t || performance.now() - R.board._t > 250)) { R.board._t = performance.now(); R.board.replaceChildren(scoreboard(s)); }
 }
 // After dying: choose the weapon for the next life
-function picker(m) {
+function picker(m, round) {
   if (!R.cards) {
     const pics = weaponThumbs(Object.keys(WEAPONS)); R.cards = {};
     R.pick.replaceChildren(...m.choices.map((id, i) => (R.cards[id] = el('button', { type: 'button', tabIndex: -1, onclick: () => emit('choose', { id }) }, el('b', {}, i + 1), el('img', { src: pics[id], alt: '' }), el('strong', {}, WEAPONS[id].name), el('span', {}, WEAPONS[id].kind)))));
   }
-  put(R.fell, m.killer ? `${m.killer} חיסל אותך עם ${m.killedWith}` : 'נפלת מהמפה');
+  put(R.fell, m.killer ? `${m.killer} חיסל אותך עם ${m.killedWith}` : m.killedWith ? 'נפלת מהרימון שלך' : m.killedWith === '' ? 'נפלת מהמפה' : 'הצטרפת באמצע סבב');
   for (const id of m.choices) R.cards[id].classList.toggle('on', id === m.choice);
+  if (round) return put(R.back, round.over ? 'הסבב הבא מתחיל מיד' : 'חוזרים בסבב הבא.' + (m.watching ? ` עוקבים אחרי ${m.watching}. רווח: שחקן אחר` : ''));
   put(R.back, `חזרה לקרב בעוד ${Math.max(1, Math.ceil(m.respawnIn))}` + (m.canDeploy ? '. רווח: חזרה עכשיו' : ''));
 }
 // Names above real players only, small and without a background. They fade near the crosshair so they never cover a target.
 function tags(s, world) {
   const seen = new Set(), cx = innerWidth / 2, cy = innerHeight / 2;
   for (const p of s.players) {
-    if (!p.tag || !s.me.alive) continue; proj.copy(p.pos); proj.y += 1.62 - p.low * .5; const d = proj.distanceTo(world.camera.position); proj.project(world.camera); if (proj.z > 1 || Math.abs(proj.x) > 1 || Math.abs(proj.y) > 1) continue;
-    seen.add(p.id); let n = R.names.get(p.id); if (!n) { n = el('span'); R.names.set(p.id, n); R.tags.append(n); } put(n, p.name); const cls = side(p.team); if (n.className !== cls) n.className = cls; n.hidden = false;
+    if (!(p.tag || p.squad) || !s.me.alive) continue; proj.copy(p.pos); proj.y += 1.62 - p.low * .5; const d = proj.distanceTo(world.camera.position); proj.project(world.camera); if (proj.z > 1 || Math.abs(proj.x) > 1 || Math.abs(proj.y) > 1) continue;
+    seen.add(p.id); let n = R.names.get(p.id); if (!n) { n = el('span'); R.names.set(p.id, n); R.tags.append(n); } put(n, p.squad ? '▼' : p.name); const cls = side(p.team) + (p.squad ? ' man' : ''); if (n.className !== cls) n.className = cls; n.hidden = false;
     const x = (proj.x + 1) * cx, y = (1 - proj.y) * cy, near = Math.hypot(x - cx, y - cy); n.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
     n.style.opacity = (near < 70 ? .3 : .9) * Math.max(.45, 1 - d / 90) * (s.me.ads > .5 ? .5 : 1);
   }
   for (const [id, n] of R.names) if (!seen.has(id)) n.hidden = true;
 }
 function flags(s, world) {
+  for (const id in R.flags) { const gone = !s.flags.some(f => f.id === id); R.flags[id].hud.hidden = R.flags[id].pin.hidden = gone; }
   for (const f of s.flags) {
     const n = (R.flags[f.id] ??= (() => { const mk = () => el('div', { className: 'flag' }, el('b', {}, LETTER[f.id])); const o = { hud: mk(), pin: mk() }; o.dist = el('small'); o.pin.append(o.dist); R.flagrow.append(o.hud); R.world.append(o.pin); return o; })());
     const cls = 'flag ' + (f.owner ? side(f.owner) : '') + (f.contested ? ' contested' : '');

@@ -23,13 +23,14 @@ export function stop() { queue = []; if (source) { source.onended = null; try { 
 export function begin() { stop(); load(); s = { said: new Set(), leader: null, leadAt: -99, kills: 0, killAt: -99, owned: null }; last = null; say('ready', 2, 3); }
 const first = (key, ...a) => { if (!s.said.has(key)) { s.said.add(key); say(...a); } };
 export function update(snap) {
-  last = snap; next(); if (snap.phase !== 'live') return; const mine = snap.scores[snap.me.team], theirs = snap.scores[snap.me.team === 'a' ? 'b' : 'a'], t = snap.timeLeft, near = snap.mode === 'dom' ? 12 : 5;
+  last = snap; next(); if (snap.phase !== 'live') return; const mine = snap.scores[snap.me.team], theirs = snap.scores[snap.me.team === 'a' ? 'b' : 'a'], t = snap.timeLeft, near = snap.round ? 1 : snap.mode === 'dom' ? 12 : 5;
   const lead = mine - theirs > .99 ? 1 : theirs - mine > .99 ? -1 : 0;
-  if (lead && lead !== s.leader && mine + theirs >= 3 && t < 9999) { if (s.leadAt < 0 || s.leadAt - t > 14) { say(lead > 0 ? 'lead' : 'behind', 2); s.leadAt = t; s.leader = lead; } }
+  if (lead && lead !== s.leader && mine + theirs >= (snap.round ? 1 : 3) && t < 9999) { if (s.leadAt < 0 || s.leadAt - t > 14) { say(lead > 0 ? 'lead' : 'behind', 2); s.leadAt = t; s.leader = lead; } }
   if (snap.limit - mine <= near && mine > theirs) first('winning', 'winning', 4, 8); if (snap.limit - theirs <= near && theirs > mine) first('losing', 'losing', 4, 8);
   if (t <= 60 && t > 50) first('minute', 'minute', 5, 6); if (t <= 30 && t > 22) first('thirty', 'thirty', 5, 6);
 }
-on('start', () => say(last?.mode === 'dom' ? 'dom' : 'tdm', 3, 6));
+on('fresh', () => { s.said?.delete('minute'); s.said?.delete('thirty'); s.leadAt = -99; say('ready', 2, 3); }); // the next round
+on('start', () => last?.round || say(last?.mode === 'dom' ? 'dom' : 'tdm', 3, 6));
 on('capture', e => {
   if (!last) return; const us = e.team === last.me.team, own = s.owned ??= {}, had = own[e.id]; own[e.id] = e.team; const all = ['a', 'b', 'c'].every(k => own[k] === e.team);
   if (all) say(us ? 'all' : 'none', 4, 6); else if (us) say('got_' + e.id, 3, 5); else if (had === last.me.team) say('lost_' + e.id, 3, 5);

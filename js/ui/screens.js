@@ -1,7 +1,8 @@
 import { el } from './dom.js';
 import { scoreboard } from './hud.js';
 import { settings, set } from '../core/settings.js';
-import { WEAPONS, MODES } from '../core/weapons.js';
+import { WEAPONS } from '../core/weapons.js';
+import { MODES } from '../core/rules.js';
 import { SLOTS, OPTIONS, picks, build } from '../core/attachments.js';
 import { weaponBench } from '../game/models.js';
 import { on } from '../core/bus.js';
@@ -84,7 +85,7 @@ function maps() {
   page('maps', 'מפות', el('div', { className: 'choices' }, ...api.maps().map(m => btn(m.name, () => run(m)))), drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (1 = יחידה היא מטר, 0.01 = סנטימטר)'), scale, again), msg);
 }
 function controls() {
-  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 }
 const optionBody = () => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
   slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),

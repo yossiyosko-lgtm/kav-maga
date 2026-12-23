@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Arms } from './soldier.js';
 import { weaponModel } from './models.js';
 import { U } from './light.js';
+import { model } from './gear.js';
 import { rest, reloadPose, shellPose, pump, turnBolt, movePart, ease } from './weaponanim.js';
 const { clamp, lerp } = THREE.MathUtils, S = .78, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 export const SWAP = .44; const LIFT = .28; // seconds: whole change of weapon, and its second half
@@ -14,13 +15,14 @@ export class ViewModel {
     const glow = new THREE.MeshBasicMaterial({ map: star(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), side = new THREE.PlaneGeometry(.3, .13); side.rotateY(Math.PI / 2); side.translate(0, 0, -.13);
     this.flash = new THREE.Group(); this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), glow), new THREE.Mesh(side, glow)); this.root.add(this.flash); this.flash.visible = false;
     this.dot = new THREE.Mesh(new THREE.CircleGeometry(.0013, 12), new THREE.MeshBasicMaterial({ color: 0xff2a1a, depthTest: false, transparent: true })); this.dot.renderOrder = 5; this.dot.visible = false; camera.add(this.dot);
+    this.props = Object.fromEntries(['kit', 'frag', 'smoke'].map(k => { const p = model(k); p.visible = false; camera.add(p); return [k, p]; })); this.hands = 0;
     this.swayX = this.swayY = this.bob = this.run = this.low = this.air = this.strafe = this.tilt = this.show = this.dip = 0; this.inspect = -1; this.wasLow = 0; this.sp = { z: 0, x: 0, y: 0, r: 0 }; this.sv = { z: 0, x: 0, y: 0, r: 0 };
   }
   // now = true puts it straight in the hands (after a respawn)
   equip(id, picks, now) { const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
   take(g) { if (this.gun) this.root.remove(this.gun); this.gun = g; this.next = null; this.root.add(g); this.flash.position.set(0, g.userData.bore, g.userData.muzzle - .02); }
   look(dx, dy, dt) { const k = Math.min(1, dt * 12); this.swayX = lerp(this.swayX, clamp(dx * .0011, -.05, .05), k); this.swayY = lerp(this.swayY, clamp(dy * .0011, -.05, .05), k); }
-  hide() { this.root.visible = this.arms.group.visible = this.dot.visible = false; this.inspect = -1; }
+  hide() { for (const k in this.props) this.props[k].visible = false; this.root.visible = this.arms.group.visible = this.dot.visible = false; this.inspect = -1; }
   muzzle() { return this.root.localToWorld(this.flash.position.clone()); }
   port() { return this.root.localToWorld(new THREE.Vector3(...this.gun.userData.port)); }
   pose(m, g, w, now) {
@@ -41,16 +43,25 @@ export class ViewModel {
     this.bob = damp(this.bob, m.ground && m.slide <= 0 ? s.speed / 7.5 : 0, 9, dt); this.run = damp(this.run, m.sprint && !m.reload && !m.swap ? 1 : 0, 12, dt); this.low = damp(this.low, m.low > .4 ? 1 : 0, 10, dt);
     this.dip = damp(this.dip, clamp((m.low - this.wasLow) / Math.max(dt, .001) * .02, -.05, .05), 14, dt); this.wasLow = m.low; this.air = damp(this.air, m.ground ? 0 : clamp(m.vel.y, -7, 7), 9, dt); this.strafe = damp(this.strafe, s.side, 8, dt);
     const p = this.pose(m, g, w, now); this.tilt = damp(this.tilt, p.tilt, 16, dt); this.kick = damp(this.kick ?? 0, p.kick, 30, dt);
-    const busy = m.reload || m.swap || m.sprint || ads > .05 || now - m.lastShot < .3 || m.mantle || m.slide > 0; if (busy) this.inspect = -1; if (this.inspect >= 0 && (this.inspect += dt / 2.8) > 1) this.inspect = -1; this.show = damp(this.show, this.inspect >= 0 ? 1 : 0, 9, dt);
+    const busy = m.reload || m.heal > 0 || m.arm || m.swap || m.sprint || ads > .05 || now - m.lastShot < .3 || m.mantle || m.slide > 0; if (busy) this.inspect = -1; if (this.inspect >= 0 && (this.inspect += dt / 2.8) > 1) this.inspect = -1; this.show = damp(this.show, this.inspect >= 0 ? 1 : 0, 9, dt);
     const ph = m.stride * Math.PI, bx = Math.sin(ph) * (.015 + this.run * .022) * this.bob * (1 - ads * .92), by = -Math.abs(Math.cos(ph)) * (.013 + this.run * .014) * this.bob * (1 - ads * .92), breath = Math.sin(now * 1.6) * .0022 * (1 - ads * .8) * (1 - this.low * .5);
     const dn = this.next ? ease(1 - (m.swap - LIFT) / (SWAP - LIFT), 0, 1) : ease(m.swap / LIFT, 0, 1), up = m.mantle ? Math.sin(Math.PI * m.mantle.t) : 0, slide = m.slide > 0 ? 1 : 0; this.sl = damp(this.sl ?? 0, slide, 12, dt);
     const t = this.tilt, low = this.low * free * (1 - t), r = this.run * (1 - t), k = (s.block ?? 0) * free * (1 - t), q = this.show, turn = this.inspect >= 0 ? this.inspect : 0, a1 = q * ease(turn, 0, .3) * (1 - ease(turn, .42, .62)), a2 = q * ease(turn, .45, .66) * (1 - ease(turn, .86, 1)), hold = d.pistol ? .02 : 0;
     this.root.position.set(lerp(.17 - hold, 0, ads) + bx - this.swayX * (1 - ads * .7) - r * .035 - low * .035 - t * .05 - (a1 + a2) * .07, lerp(-.185 + hold, -d.line * S, ads) + by + breath + this.swayY * (1 - ads * .7) + t * .035 - dn * .32 - r * .045 - up * .3 - m.dip * .05 - this.dip + low * .022 - this.air * .0045 * free + (a1 + a2) * .05 - k * .03, lerp(-.5, d.pistol ? -.44 : -.3, ads) + sp.z + k * .17 + r * .05 + low * .035 + this.kick * .012 + (a1 + a2) * .04);
     this.root.rotation.set(sp.x + k * .85 + t * .2 - dn * .95 - r * .3 + this.air * .008 * free + this.kick * .035 + a1 * .15 + a2 * .1, sp.y + k * .3 + this.swayX * 1.2 + r * (.62 + Math.sin(ph) * .06) + t * .2 + a1 * .75 - a2 * .3, sp.r + k * .2 - s.lean * .1 * free - t * (w.shell ? .7 : .42) + r * .15 - this.swayX * 1.5 - this.strafe * .035 * free + low * .13 + this.sl * .3 * free + dn * .25 - a1 * .5 + a2 * .75);
+    // the left hand leaves the weapon for a bandage or a grenade, and the weapon sinks aside
+    const since = now - m.tossed, item = m.heal > 0 ? 'kit' : m.arm || (since < .34 ? m.threw : null); this.hands = damp(this.hands, item ? 1 : 0, 12, dt); if (this.hands < .01) this.hands = 0; if (item) this.item = item;
+    if (this.hands) {
+      const h = this.hands, at = this.held ??= new THREE.Vector3(), swing = since < .34 ? ease(since, 0, .2) : 0, drop = since < .34 ? ease(since, .2, .34) : 0;
+      if (this.item === 'kit') { const a = now * 7.5; at.set(.03 + Math.cos(a) * .045, -.2 + Math.sin(a) * .05, -.4 + Math.sin(a * .5) * .03); } else at.set(-.17 + swing * .13 - drop * .1, -.12 + Math.sin(now * 2.2) * .004 + swing * .16 - drop * .4, -.43 - swing * .27 + drop * .1);
+      this.root.position.x += h * .05; this.root.position.y -= h * (this.item === 'kit' ? .05 : .09); this.root.rotation.x -= h * .3; this.root.rotation.z -= h * .22; this.root.updateMatrix();
+      const l = at.clone().applyMatrix4(this.root.matrix.clone().invert()); p.l = p.l.map((v, i) => v + (l.getComponent(i) - v) * h); p.lk = Math.max(p.lk ?? 0, h);
+    }
+    for (const k in this.props) { const o = this.props[k]; o.visible = this.hands > .3 && k === this.item && (k === 'kit' || !!m.arm); if (o.visible) { o.position.copy(this.held); if (k !== 'kit') { o.position.x += .012; o.position.y += .05; o.position.z += .012; o.scale.setScalar(1.15); } o.rotation.set(k === 'kit' ? now * 6 : .2, .4, k === 'kit' ? 1.2 : -.25); } }
     const vis = !(w.optic && ads > .9); this.root.visible = this.arms.group.visible = vis;
     if (vis) { movePart(this.gun, p); this.arms.update(this.root, this.gun, p); }
     const lit = now - m.lastShot < .035 && m.lastShot > 0 && !this.next; this.flash.visible = lit; if (lit) { const at = this.muzzle(); U.uFlash.value.set(at.x, at.y, at.z, w.quiet ? 1 : 6); this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar((w.quiet ? .3 : w.pellets > 1 || w.dmg > 60 ? 1.5 : .8) + Math.random() * .35); }
     if (d.dot) { this.root.updateMatrix(); const c = new THREE.Vector3(0, d.line, d.dot.z).applyMatrix4(this.root.matrix), hx = d.dot.w * S * .9, hy = d.dot.h * S * .9; this.dot.position.set(0, 0, c.z); this.dot.scale.setScalar(Math.abs(c.z) / .37); this.dot.visible = vis && Math.abs(c.x) < hx && Math.abs(c.y) < hy; } else this.dot.visible = false; // the dot stays on the aim point, seen only through the glass
   }
-  dispose() { this.camera.remove(this.root, this.arms.group, this.dot); }
+  dispose() { this.camera.remove(...Object.values(this.props), this.root, this.arms.group, this.dot); }
 }

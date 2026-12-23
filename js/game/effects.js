@@ -19,6 +19,15 @@ export class Effects {
   casing(pos, vel, floor, color, size) { this.cs[this.ci] = { pos, vel, floor, size, t: 1.6, a: Math.random() * 6, spin: 14 + Math.random() * 16, axis: V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize() }; this.cases.setColorAt(this.ci, new THREE.Color(color)); this.cases.instanceColor.needsUpdate = true; this.ci = (this.ci + 1) % 26; }
   flash(p) { U.uFlash.value.set(p.x, p.y, p.z, 5); this.puff(p, V(), .3, 2, .045, 0xffd48a); }
   smoke(p, dir) { this.puff(p, dir.clone().multiplyScalar(1.1).add(V(Math.random() * .3 - .15, .35, Math.random() * .3 - .15)), .025, .28, .4 + Math.random() * .25, 0x8d8f90); }
+  // A grenade: flash, a ball of fire, dust along the ground, flying dirt, then dark smoke that rises, and a burnt mark
+  blast(p) {
+    U.uFlash.value.set(p.x, p.y + .5, p.z, 40); const r = (a, b) => a + Math.random() * (b - a), any = (k, up = 0) => V(r(-1, 1), r(-.3, 1), r(-1, 1)).multiplyScalar(k).add(V(0, up, 0)), near = k => p.clone().add(V(r(-k, k), r(.35, .35 + k), r(-k, k))), hot = (a, b, c) => new THREE.Color(a, b, c), mid = p.clone().add(V(0, .8, 0));
+    for (let i = 0; i < 18; i++) this.puff(near(1.5), any(1.6, 2.2), r(2, 3.2), 1.3, r(1.2, 2.6), [0x3d3935, 0x565049, 0x6d655a][i % 3], -.4);
+    for (let i = 0; i < 14; i++) { const a = i * .449 + r(-.2, .2); this.puff(p.clone().add(V(0, .45, 0)), V(Math.cos(a), .07, Math.sin(a)).multiplyScalar(r(9, 16)), 1.1, 2, r(.55, 1), 0xb3a68c); }
+    for (let i = 0; i < 22; i++) this.puff(p.clone().add(V(0, .4, 0)), any(13, 8), r(.08, .2), 0, r(.6, 1.1), i % 3 ? 0x3b3229 : 0xffb050, 15);
+    for (let i = 0; i < 14; i++) this.puff(near(1.2), any(6, 2.5), r(1.6, 2.6), 6, r(.2, .42), i % 2 ? hot(1.5, .42, .06) : hot(2.1, .9, .18)); this.puff(mid, V(), 4.5, 26, .09, hot(5, 4, 2.6)); this.puff(mid, V(), 3, 14, .17, hot(3.4, 1.9, .7));
+    this.m.compose(p.clone().add(V(0, -.06, 0)), this.q.setFromUnitVectors(Z, V(0, 1, 0)), V(30, 30, 30)); this.holes.setMatrixAt(this.hi, this.m); this.holes.instanceMatrix.needsUpdate = true; this.hi = (this.hi + 1) % 90;
+  }
   impact(p, n, dir, detailed) {
     this.m.compose(p.clone().addScaledVector(n, .006), this.q.setFromUnitVectors(Z, n), V(1, 1, 1)); this.holes.setMatrixAt(this.hi, this.m); this.holes.instanceMatrix.needsUpdate = true; this.hi = (this.hi + 1) % 90;
     if (!detailed) return; const out = dir.clone().reflect(n);

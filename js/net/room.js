@@ -2,10 +2,11 @@
 // for everyone. The others connect straight to the host (WebRTC), or through relay.js when a network forbids that. If the host leaves, the next in line takes over and the match goes on.
 import { emit, on } from '../core/bus.js';
 import { settings } from '../core/settings.js';
+import { MODES } from '../core/rules.js';
 import { cleanLoad } from './sync.js';
 import * as relay from './relay.js';
 export const RATE = 30; // news per second
-const VERSION = 4, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const VERSION = 5, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
 const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
 const NAME = `kav-maga-v${VERSION}-${tag || 'open'}`, wait = ms => new Promise(r => setTimeout(r, ms));
 // Servers that tell a computer its public address, needed for a direct line between two homes
@@ -84,7 +85,7 @@ export function finished() { room.live = false; room.match = null; if (room.host
 function get(m, c) {
   if (link !== c || !m) return; c.last = performance.now();
   try {
-    if (m.t === 'lobby') { room.people = m.people.slice(0, MAX).map(p => ({ id: String(p.id), name: cleanName(p.name) })); room.opts = { mode: m.opts.mode === 'dom' ? 'dom' : 'tdm', size: +m.opts.size || 4, difficulty: String(m.opts.difficulty) }; room.live = !!m.live; if (room.state !== 'lobby') room.state = 'lobby'; room.note = ''; changed(); }
+    if (m.t === 'lobby') { room.people = m.people.slice(0, MAX).map(p => ({ id: String(p.id), name: cleanName(p.name) })); room.opts = { mode: Object.hasOwn(MODES, m.opts.mode) ? m.opts.mode : 'tdm', size: +m.opts.size || 4, difficulty: String(m.opts.difficulty) }; room.live = !!m.live; if (room.state !== 'lobby') room.state = 'lobby'; room.note = ''; changed(); }
     else if (m.t === 'start') { room.live = true; resume = null; room.begin({ net: room, client: true, ...m }); }
     else if (m.t === 'pong') { const ms = Math.max(0, performance.now() - m.at); room.ping = Math.round(room.ping ? room.ping * .7 + ms * .3 : ms); }
     else if (m.t !== 'hi' && m.t !== 'ping') room.match?.fromHost(m);
