@@ -1,4 +1,5 @@
-// Walkable grid built from any map's collision octree. Several floors per cell, one-way drops, A*.
+// Walkable grid built from the walls of any map. Several floors per cell, one-way drops, A*.
+// It is worked out on the spot for the built-in map, and once, ahead of time, for prepared maps (mapbake.js), which bring it with them: save() and the second argument.
 import * as THREE from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 
@@ -6,26 +7,34 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DOWN = V(0, -1, 0
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1];
 
 export class Nav {
-  constructor(world) {
+  // area[i] === main: the part of the map where bots spend their time. On a large prepared map that is the place of the battle, and outer is the rest that connects to it.
+  outer = -2;
+  constructor(world, saved) { if (saved) this.restore(world, saved); else if (world) for (const _ of this.build(world, {})); }
+  // The same work in small bites, for a page that must go on answering. shift: a cell whose middle is blocked may use another spot in it, so a coarse grid still passes through doors.
+  static async slowly(world, o, tell) { const nav = new Nav(); for (const f of nav.build(world, o)) await tell(f); return nav; }
+  *build(world, { cell, shift = false }) {
     const { min, max } = world.bounds, w = max.x - min.x, d = max.z - min.z;
-    const s = this.s = Math.max(.6, Math.sqrt(w * d / 26000)); this.x0 = min.x; this.z0 = min.z; this.nx = Math.ceil(w / s); this.nz = Math.ceil(d / s);
+    const s = this.s = cell ?? Math.max(.6, Math.sqrt(w * d / 26000)); this.x0 = min.x; this.z0 = min.z; this.nx = Math.ceil(w / s); this.nz = Math.ceil(d / s);
     this.first = new Int32Array(this.nx * this.nz + 1);
-    const cap = new Capsule(V(), V(), .33), xs = [], ys = [], zs = [], cx = [], cz = [];
+    const cap = new Capsule(V(), V(), .33), xs = [], ys = [], zs = [], cx = [], cz = [], floors = shift ? 8 : 5;
     // The lowest 35 cm are ignored: bots can step over that.
-    const fits = (x, y, z) => { cap.start.set(x, y + .7, z); cap.end.set(x, y + 1.42, z); return !world.octree.capsuleIntersect(cap); };
+    const fits = (x, y, z) => { cap.start.set(x, y + .7, z); cap.end.set(x, y + 1.42, z); return !world.octree.capsuleIntersect(cap, true); };
     const n = V(), o = V();
-    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
+    const AROUND = [[.28, 0], [-.28, 0], [0, .28], [0, -.28], [.28, .28], [-.28, .28], [.28, -.28], [-.28, -.28]];
+    for (let j = 0; j < this.nz; j++) { yield j / this.nz * .4; for (let i = 0; i < this.nx; i++) {
       this.first[j * this.nx + i] = xs.length; const x = min.x + (i + .5) * s, z = min.z + (j + .5) * s; let y = max.y + 1;
-      for (let l = 0; l < 5; l++) { const h = world.ray(o.set(x, y, z), DOWN); if (!h) break; y = h.position.y - .06; if (h.triangle.getNormal(n).y > .68 && fits(x, h.position.y, z)) { xs.push(x); ys.push(h.position.y); zs.push(z); cx.push(i); cz.push(j); } }
-    }
+      for (let l = 0; l < floors; l++) { const h = world.ray(o.set(x, y, z), DOWN); if (!h) break; y = h.position.y - .06; if (h.triangle.getNormal(n).y <= .68) continue;
+        if (fits(x, h.position.y, z)) { xs.push(x); ys.push(h.position.y); zs.push(z); cx.push(i); cz.push(j); }
+        else if (shift) for (const [a, b] of AROUND) { const qx = x + a * s, qz = z + b * s, g = world.ray(o.set(qx, h.position.y + .4, qz), DOWN, .8); if (g && g.triangle.getNormal(n).y > .68 && fits(qx, g.position.y, qz)) { xs.push(qx); ys.push(g.position.y); zs.push(qz); cx.push(i); cz.push(j); break; } } }
+    } }
     const N = this.n = xs.length; this.first[this.nx * this.nz] = N;
     this.x = Float32Array.from(xs); this.y = Float32Array.from(ys); this.z = Float32Array.from(zs); this.cx = Int16Array.from(cx); this.cz = Int16Array.from(cz);
     this.link = new Int32Array(N * 8).fill(-1); const drops = [];
-    for (let a = 0; a < N; a++) for (let k = 0; k < 8; k++) {
+    for (let a = 0; a < N; a++) { if (!(a & 255)) yield .4 + a / N * .55; for (let k = 0; k < 8; k++) {
       const i = cx[a] + DX[k], j = cz[a] + DZ[k]; if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) continue;
-      const c = j * this.nx + i, run = Math.hypot(DX[k], DZ[k]) * s;
+      const c = j * this.nx + i, run0 = shift ? 0 : Math.hypot(DX[k], DZ[k]) * s;
       for (let b = this.first[c]; b < this.first[c + 1]; b++) {
-        const dy = ys[b] - ys[a], mx = (xs[a] + xs[b]) / 2, mz = (zs[a] + zs[b]) / 2;
+        const run = run0 || Math.max(.2, Math.hypot(xs[b] - xs[a], zs[b] - zs[a])), dy = ys[b] - ys[a], mx = (xs[a] + xs[b]) / 2, mz = (zs[a] + zs[b]) / 2;
         if (Math.abs(dy) > .3) {
           // A ramp or stairs rise bit by bit; a ledge jumps.
           let last = ys[a], ramp = Math.abs(dy) < run * 1.1; for (let q = 1; q <= 6 && ramp; q++) { const t = q / 6, h = world.ray(o.set(xs[a] + (xs[b] - xs[a]) * t, Math.max(ys[a], ys[b]) + .5, zs[a] + (zs[b] - zs[a]) * t), DOWN, 2); ramp = !!h && Math.abs(h.position.y - last) < .32; if (h) last = h.position.y; }
@@ -35,7 +44,7 @@ export class Nav {
         let ok = true; for (let q = 1, m = Math.max(2, Math.ceil(run / .45)); q < m && ok; q++) { const t = q / m; ok = fits(xs[a] + (xs[b] - xs[a]) * t, ys[a] + dy * t, zs[a] + (zs[b] - zs[a]) * t); }
         if (ok) { this.link[a * 8 + k] = b; break; }
       }
-    }
+    } }
     // Areas that connect both ways. The biggest one is the playable map.
     this.area = new Int32Array(N).fill(-1); const size = []; const back = b => { for (let k = 0; k < 8; k++) if (this.link[b * 8 + (k + 4) % 8] >= 0) return true; return false; };
     for (let a = 0; a < N; a++) if (this.area[a] < 0) { const id = size.length, q = [a]; this.area[a] = id; let c = 0; while (q.length) { const u = q.pop(); c++; for (let k = 0; k < 8; k++) { const v = this.link[u * 8 + k]; if (v >= 0 && this.area[v] < 0 && back(v)) { this.area[v] = id; q.push(v); } } } size.push(c); }
@@ -43,8 +52,22 @@ export class Nav {
     for (let i = 0; i < drops.length; i += 3) { const [a, k, b] = [drops[i], drops[i + 1], drops[i + 2]]; if (this.link[a * 8 + k] < 0 && (this.area[b] === this.main || this.area[b] === this.area[a])) this.link[a * 8 + k] = b; }
     // Walking along walls costs a little more, so routes look natural.
     this.edge = new Uint8Array(N); for (let a = 0; a < N; a++) for (let k = 0; k < 8; k++) if (this.link[a * 8 + k] < 0) this.edge[a]++;
-    this.g = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Uint32Array(N); this.shut = new Uint32Array(N); this.stamp = 0; this.cost = new Float32Array(N); this.priced = new Uint32Array(N);
+    this.ready(); yield 1;
+  }
+  ready() {
+    const { n: N, x: xs, y: ys, z: zs } = this; this.g = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Uint32Array(N); this.shut = new Uint32Array(N); this.stamp = 0; this.cost = new Float32Array(N); this.priced = new Uint32Array(N);
     this.run = new Float32Array(N * 8); for (let a = 0; a < N; a++) for (let k = 0; k < 8; k++) { const v = this.link[a * 8 + k]; if (v >= 0) this.run[a * 8 + k] = Math.hypot(xs[v] - xs[a], zs[v] - zs[a], ys[v] - ys[a]); }
+  }
+  // Links are kept as "which floor of the neighbouring cell"
+  save(zone) {
+    const { n: N } = this, level = new Uint8Array(N * 8).fill(255), at = (i, k) => (this.cz[i] + DZ[k]) * this.nx + this.cx[i] + DX[k]; for (let i = 0; i < N; i++) for (let k = 0; k < 8; k++) { const v = this.link[i * 8 + k]; if (v >= 0) level[i * 8 + k] = v - this.first[at(i, k)]; }
+    const many = new Uint8Array(this.nx * this.nz); for (let c = 0; c < many.length; c++) many[c] = this.first[c + 1] - this.first[c]; const off = (a, c, o) => Int8Array.from(a, (v, i) => Math.round((v - (o + (c[i] + .5) * this.s)) / this.s * 200)), main = Uint8Array.from(this.area, (a, i) => a !== this.main ? 0 : !zone || (this.x[i] > zone[0] && this.x[i] < zone[2] && this.z[i] > zone[1] && this.z[i] < zone[3]) ? 1 : 2);
+    return { about: { n: N, s: this.s, x0: this.x0, z0: this.z0, nx: this.nx, nz: this.nz, size: this.mainSize }, data: { many, y: Float32Array.from(this.y, v => Math.round(v * 512) / 512), dx: off(this.x, this.cx, this.x0), dz: off(this.z, this.cz, this.z0), level, main, edge: this.edge } };
+  }
+  restore(world, { about: a, data: d }) {
+    Object.assign(this, { n: a.n, s: a.s, x0: a.x0, z0: a.z0, nx: a.nx, nz: a.nz, main: 1, outer: 2, mainSize: a.size, y: d.y, edge: d.edge }); const N = a.n, first = this.first = new Int32Array(a.nx * a.nz + 1); this.x = new Float32Array(N); this.z = new Float32Array(N); this.cx = new Int16Array(N); this.cz = new Int16Array(N); this.area = Int32Array.from(d.main); this.link = new Int32Array(N * 8).fill(-1);
+    for (let c = 0, i = 0; c < first.length - 1; c++) { first[c] = i; for (let q = 0; q < d.many[c]; q++, i++) { this.cx[i] = c % a.nx; this.cz[i] = c / a.nx | 0; this.x[i] = a.x0 + (this.cx[i] + .5 + d.dx[i] / 200) * a.s; this.z[i] = a.z0 + (this.cz[i] + .5 + d.dz[i] / 200) * a.s; } first[c + 1] = i; }
+    for (let i = 0; i < N; i++) for (let k = 0; k < 8; k++) { const l = d.level[i * 8 + k]; if (l !== 255) this.link[i * 8 + k] = first[(this.cz[i] + DZ[k]) * a.nx + this.cx[i] + DX[k]] + l; } this.ready();
   }
   pos(i, out = V()) { return out.set(this.x[i], this.y[i], this.z[i]); }
   // Closest node to a point at foot height
@@ -53,7 +76,7 @@ export class Nav {
     for (let r = 0; r <= reach; r++) {
       for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
         if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r || i < 0 || j < 0 || i >= this.nx || j >= this.nz) continue;
-        const c = j * this.nx + i; for (let a = this.first[c]; a < this.first[c + 1]; a++) { const dy = Math.abs(this.y[a] - p.y); if (dy > 2.2) continue; const d = Math.hypot(this.x[a] - p.x, this.z[a] - p.z) + dy * 2 + (this.area[a] === this.main ? 0 : 3); if (d < bd) { bd = d; best = a; } }
+        const c = j * this.nx + i; for (let a = this.first[c]; a < this.first[c + 1]; a++) { const dy = Math.abs(this.y[a] - p.y); if (dy > 2.2) continue; const d = Math.hypot(this.x[a] - p.x, this.z[a] - p.z) + dy * 2 + (this.area[a] === this.main || this.area[a] === this.outer ? 0 : 3); if (d < bd) { bd = d; best = a; } }
       }
       if (best >= 0 && bd < (r + .5) * this.s + 1) break;
     }

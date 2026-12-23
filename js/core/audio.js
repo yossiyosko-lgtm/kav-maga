@@ -1,36 +1,59 @@
-// Placeholder synthesized sound. Replace play() with real samples and keep the names.
 import { settings } from './settings.js';
-let ctx, noise;
-export function unlock() {
-  if (!ctx) {
-    ctx = new AudioContext();
-    noise = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+const clips='shaham tzira raam ofek ziz quiet explosion swap magOut magIn bolt empty pin bounce ammo pump reload step slide smoke bandage whiz hurt hit headshot kill ready'.split(' ');
+const aliases={shot:'shaham',heavy:'explosion'};
+let ctx, bus, ready;
+const buffers=new Map();
+export const context=()=>ctx;
+export function unlock(){
+  if(!ctx){
+    ctx=new AudioContext();
+    bus=ctx.createDynamicsCompressor();
+    bus.threshold.value=-14;bus.ratio.value=5;bus.connect(ctx.destination);
+    ready=Promise.all(clips.map(async name=>{
+      try {
+        const r=await fetch(new URL('../../assets/audio/'+name+'.wav',import.meta.url));
+        if(!r.ok)throw Error(r.status);
+        buffers.set(name,await ctx.decodeAudioData(await r.arrayBuffer()));
+      }catch(err){console.warn('Audio',name,err);}
+    }));
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if(ctx.state==='suspended')ctx.resume();
+  return ready;
 }
-export const context = () => ctx;
-function burst(freq, dur, vol) {
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
-  s.buffer = noise; f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(120, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f).connect(g).connect(ctx.destination); s.start(t); s.stop(t + dur);
-}
-function tone(freq, dur, vol, type = 'square') {
-  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
-  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur);
-}
-export function play(name, gain = 1) {
-  const v = settings.volume * gain;
-  if (!ctx || v < 0.01) return;
-  ({
-    shot: () => burst(3800, 0.17, 0.5 * v), heavy: () => burst(2200, 0.42, 0.8 * v),
-    hit: () => { tone(1500, 0.035, 0.11 * v); burst(1500, 0.05, 0.22 * v); }, headshot: () => { tone(2300, 0.09, 0.13 * v, 'triangle'); burst(3500, 0.04, 0.25 * v); },
-    step: () => burst(420, 0.07, 0.35 * v), slide: () => burst(900, 0.5, 0.3 * v), swap: () => burst(2400, 0.05, 0.2 * v), whiz: () => burst(6000, 0.09, 0.16 * v), kill: () => { tone(900, 0.07, 0.15 * v); setTimeout(() => tone(1350, 0.12, 0.15 * v), 60); },
-    hurt: () => tone(110, 0.14, 0.3 * v, 'sine'), empty: () => tone(420, 0.03, 0.1 * v),
-    reload: () => { burst(1800, 0.05, 0.25 * v); setTimeout(() => burst(2600, 0.05, 0.25 * v), 260); },
-    ready: () => tone(640, 0.2, 0.12 * v, 'triangle'),
-  })[name]?.();
+// Pan and attenuate in listener space. Echo taps share the decoded sample.
+export function play(name,gain=1,opts={}){
+  if(!ctx || !(settings.volume>0) || !(gain>0))return;
+  const key=aliases[name]??name;
+  const buffer=buffers.get(key);
+  if(!buffer){
+    if(!clips.includes(key))return;
+    const at=performance.now();
+    ready.then(()=>{if(buffers.has(key)&&performance.now()-at<180)play(key,gain,opts);});
+    return;
+  }
+  const {source,listener,indoor,gun}=opts;
+  let volume=settings.volume*Math.min(gain,2)*(gun?.62:.34);
+  let pan=0;
+  if(source&&listener){
+    const d=source.clone().sub(listener.position),distance=d.length();
+    if(distance>.01)pan=d.applyQuaternion(listener.quaternion.clone().invert()).x/distance;
+    volume*=Math.min(1,7/Math.max(1,distance));
+  }
+  if(volume<.002)return;
+  const stereo=ctx.createStereoPanner();
+  stereo.pan.value=Math.max(-1,Math.min(1,pan)); stereo.connect(bus);
+  let count=0;
+  function tap(delay,level,rate){
+    const node=ctx.createBufferSource(),g=ctx.createGain();
+    node.buffer=buffer;node.playbackRate.value=rate;g.gain.value=volume*level;
+    node.connect(g).connect(stereo);count++;
+    node.onended=()=>{node.disconnect();g.disconnect();if(!--count)stereo.disconnect();};
+    node.start(ctx.currentTime+delay);
+  }
+  const rate=key==='step'? .94+Math.random()*.12:1;
+  tap(0,1,rate);
+  if(gun&&key!=='quiet'){
+    if(indoor){tap(.037,.28,.94);tap(.081,.14,.87);}
+    else tap(.165,.09,.86);
+  }
 }

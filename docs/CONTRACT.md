@@ -23,6 +23,11 @@ Health, equipment and match types are in js/core/rules.js: `HEALTH` 150 in parts
 The host decides health, deaths, score, bots, flags and drops. A guest decides only his own movement and reports whom he hit; the host computes the damage from its own weapon table.
 `snapshot.online`; `snapshot.players[].bot`, and `.tag`: show this player's name above him now (real players only, and an enemy only while in plain view).
 Bus event `room`: the online room changed (people, settings, state).
+`room.people[].look`: the character a player chose, an id from `CAST` in js/game/cast.js, 'soldier' by default. It travels in `join`, `load` and `lobby`. Message `{ t: 'act' }` from a guest, `{ t: 'act', id }` from the host: that player waves. Pages that do not know these ignore them, so VERSION stays 5.
+
+## Characters
+match.js always makes a `Soldier`. `dress(match)` in js/game/cast.js, called by main.js before every step, exchanges `p.body` for an `Actor` (same interface: pose, detail, cull, take, hit, shot, die, fall, zones, weapon). A bot is Arye when its name is אריה; the host gives that name to one bot of the first player's team, unless a real player chose him.
+`zones` of an Actor have the same order and names, fitted to his body. While nobody is around his arms and back follow the recorded clips, so his limb zones differ from a soldier's in the same state.
 
 ## Weapon numbers
 Never read WEAPONS directly for a weapon in play: `build(id, picks)` in js/core/attachments.js returns its numbers with the upgrades fitted. Every gun carries them as `gun.w`.
@@ -51,6 +56,23 @@ The player's picks are `settings.builds[id] = { sight, barrel, mag, grip }`. A s
 | choose | id (UI to match: weapon picked while dead, main.js calls `match.choose(id)`) |
 | capture | id 'a', 'b' or 'c', team |
 
-## Map files (GLB)
-Optional empty nodes: `spawn_a_*`, `spawn_b_*`, `flag_a`, `flag_b`, `flag_c`, placed on the floor. Without them the game picks spots.
-To make a map permanent, put it in maps/ and add `{"id":"x","name":"שם","url":"maps/x.glb","scale":1}` to maps/maps.json.
+## Maps
+Entries of maps/maps.json, beside the built-in range:
+- `{"id":"x","name":"שם","pack":"maps/x/"}`: a prepared map. This is the way for anything large. Add `"online":true` to the one map that the online room plays on (each map has a room of its own).
+- `{"id":"x","name":"שם","url":"maps/x.glb","scale":1}`: one small model file, prepared again on every visit.
+
+### Preparing a map
+1. `python art/map_server.py "<folder, zip or model file>"`, then open http://localhost:8141/prepare.html?id=x&name=שם . Optional: `scale=0.01`, `up=z`, `only=main.fbx|other.fbx`.
+2. The page reads glTF, GLB, FBX, OBJ + MTL or DAE with their pictures (png, jpg, webp, tga, dds, ktx2, tif; also inside zips), shows a report and writes maps/x/.
+3. Add the entry to maps/maps.json. The source files never go into the repository. Keep a package under about 80 MB, and every file under 95 MB (GitHub refuses 100).
+Players can also drop a folder, a zip or files on the maps screen. The result is kept in that browser only.
+
+### Optional marks in the model
+`spawn_a_*`, `spawn_b_*`, `flag_a`, `flag_b`, `flag_c`: empty nodes or small boxes standing on the floor (boxes are removed from the map). Without them the game picks places itself. Objects named collider, ucx, trigger and the like are left out, and so are sky domes.
+
+### What a package holds (js/game/mapbake.js writes it, js/game/mappack.js reads it)
+`map.json` (format, stamp, sizes, places, materials), `geo-N.bin` (shapes in blocks of about 32 m, a simple version of each for far away, the walls for bullets and bodies, the bots' paths), `tex-N.bin` (pictures). Changing the format means preparing the maps again.
+
+### What World gives for every map
+`ray(o, d, max)`, `clear(a, b)` (leaves and glass block sight, bullets pass through leaves), `octree.capsuleIntersect(capsule)`, `bounds`, `spots`, `spawns.a/b`, `flags.a/b/c`, `nav`: the same for the built-in and for prepared maps.
+On a map wider than about 150 m the battle is set in one part of it, about 135 m across: `world.zone {x, y, z, r}` (null on the built-in map). `nav.area[i] === nav.main` is the floor inside that part, `nav.outer` is the rest that connects to it. Everyone may walk anywhere, bots choose their goals inside.

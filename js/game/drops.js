@@ -38,7 +38,7 @@ export class Drops {
     for (const k of this.list) { k.t -= dt; if (!m.client) for (const p of m.players) {
       if (!p.alive || m.now < (p.noPick ?? 0) || (!Object.keys(k.bullets).length && !k.kit) || Math.hypot(p.cap.start.x - k.pos.x, p.cap.start.z - k.pos.z) > 1.05 || Math.abs(p.cap.start.y - .35 - k.pos.y) > 1.1) continue;
       const had = p.guns.map(g => g.reserve), n = this.give(p, k), kit = k.kit && p.kits < (p.bot ? 1 : KITS); if (kit) { p.kits++; k.kit = false; } if ((n || kit) && p.remote) { p.noPick = m.now + .5; m.net.to(p.id, { t: 'ammo', add: p.guns.map((g, i) => g.reserve - had[i]), kit }); } // wait until his own browser knows
-      if ((n || kit) && p === m.me) { emit('ammo', { amount: n, kit }); play('reload', .8); } } }
+      if ((n || kit) && p === m.me) { emit('ammo', { amount: n, kit }); play('ammo', .8); } } }
     const count = this.list.length; if (this.list.some(k => k.t <= 0 || !m.client && !k.kit && !Object.keys(k.bullets).length)) this.list = this.list.filter(k => k.t > 0 && (m.client || k.kit || Object.keys(k.bullets).length)); if (this.list.length !== count) this.rev++;
     const n = Math.min(MAX, this.list.length); this.box.count = this.ring.count = n; for (let i = 0; i < n; i++) { const k = this.list[i], out = Math.min(1, k.t / 1.5), beat = (1 + Math.sin(m.now * 4) * .07) * out; this.box.setMatrixAt(i, mt.compose(k.pos, q.setFromAxisAngle(up, k.turn), size.setScalar(out))); this.ring.setMatrixAt(i, mt.compose(place.copy(k.pos).setY(k.pos.y + .03), q, size.set(beat, 1, beat))); }
     this.box.instanceMatrix.needsUpdate = this.ring.instanceMatrix.needsUpdate = true; this.drawn = this.list.length;

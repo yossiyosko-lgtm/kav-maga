@@ -58,9 +58,9 @@ export function puppet(M, p, dt) {
   p.loadT = p.loading ? (p.loadT ?? 0) + dt : 0; if (p.guns[s.slot]) p.slot = s.slot; M.hold(p);
 }
 // Someone else's shot: tracer, flash and sound
-export function showShot(M, p, points, quiet, heavy) {
-  if (!p.body || !p.alive) return; const e = M.eye(p), tip = M.barrel(e, p.body.muzzle()), me = M.me, d = p.cap.start.distanceTo(me.cap.start); p.body.shot(); if (!quiet) M.fx.flash(tip); for (const q of points) M.fx.tracer(tip, q);
-  play(heavy ? 'heavy' : 'shot', clamp(.6 - d / 80, 0, .5) * (quiet ? .25 : 1)); if (p.team === me.team || !me.alive || !points[0]) return;
+export function showShot(M, p, points, quiet) {
+  if (!p.body || !p.alive) return; const e = M.eye(p), tip = M.barrel(e, p.body.muzzle()), me = M.me; p.body.shot(); if (!quiet) M.fx.flash(tip); for (const q of points) M.fx.tracer(tip, q);
+  M.gunSound(p, { quiet }, e); if (p.team === me.team || !me.alive || !points[0]) return;
   const to = M.eye(me).sub(e), dir = points[0].clone().sub(e), l = dir.length(); dir.divideScalar(l || 1); if (to.dot(dir) < l - 1 && to.dot(dir) > 0 && to.clone().addScaledVector(dir, -to.dot(dir)).length() < 1.1) M.missed();
 }
 export const shotNews = (p, points, w) => ({ x: [p.n, w.quiet ? 1 : 0, w.pellets > 1 || w.dmg > 60 ? 1 : 0, ...points.slice(0, 4).flatMap(vec)] });
@@ -83,7 +83,7 @@ export function fromPlayer(M, id, m) {
   else if (m.t === 'streak') M.useStreak(m.id, p);
   else if (m.t === 'fire' && p.alive && M.phase === 'live') {
     const g = p.guns[m.s ? 1 : 0], w = g.w; p.heat = Math.max(0, (p.heat ?? 0) - (M.now - (p.heatAt ?? 0)) * w.rpm / 60); p.heatAt = M.now; if (p.heat > 7) return; p.heat++; // no faster than the weapon can fire
-    p.slot = m.s ? 1 : 0; M.hold(p); p.shield = 0; if (!w.quiet) p.seenUntil = M.now + 1.5; M.bots.noise(p, w.noise); const points = triples(Array.isArray(m.p) ? m.p : []); showShot(M, p, points, w.quiet, w.pellets > 1 || w.dmg > 60); M.net.fastAll(shotNews(p, points, w), p.id);
+    p.slot = m.s ? 1 : 0; M.hold(p); p.shield = 0; if (!w.quiet) p.seenUntil = M.now + 1.5; M.bots.noise(p, w.noise); const points = triples(Array.isArray(m.p) ? m.p : []); showShot(M, p, points, w.quiet); M.net.fastAll(shotNews(p, points, w), p.id);
     const e = M.eye(p); for (const h of (Array.isArray(m.h) ? m.h : []).slice(0, w.pellets)) { const q = M.players.find(o => o.n === h?.[0]), zone = ZONES[h?.[1]]; if (!q || !zone || !q.alive || q.team === p.team) continue; const at = q.cap.start.clone().add(V(0, zone === 'head' ? 1.15 : .7, 0)), dir = at.clone().sub(e), d = dir.length(); if (q.body) M.fx.body(at, dir.normalize()); else dir.normalize(); M.hurt(q, M.damage(w, zone, d), p, zone, w.name, dir, at); }
   }
 }
@@ -97,12 +97,12 @@ export function fromHost(M, m) {
     for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9] / 127 * HEALTH; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; } } else if (p.alive && a[7] & ALIVE) note(M, p, M.src, m.T, a.slice(1)); }
     if (m.f.length && m.ph === 'live') M.openPoint(); m.f.forEach((f, i) => { const o = M.flags[i]; if (o) { o.owner = f[0]; o.progress = +f[1]; o.by = f[2]; o.contested = f[3]; } }); return;
   }
-  if (m.x) { const p = who(m.x[0]); if (p) showShot(M, p, triples(m.x.slice(3)), !!m.x[1], !!m.x[2]); return; }
+  if (m.x) { const p = who(m.x[0]); if (p) showShot(M, p, triples(m.x.slice(3)), !!m.x[1]); return; }
   if (m.t === 'spawn') { const p = who(m.n); if (p && fine(m.at, 4)) M.place(p, V(m.at[0], m.at[1], m.at[2]), m.at[3], cleanGuns(m.g), m.life); }
   else if (m.t === 'kill') { const p = who(m.v), by = who(m.b); if (!p?.alive) return; if (by === M.me) { emit('hit', { head: m.h, kill: true }); play('kill'); } M.kill(p, by ?? null, String(m.w).slice(0, 20), !!m.h, fine(m.d, 3) ? V(...m.d) : V(), fine(m.at, 3) ? V(...m.at) : null, +m.dm || 30); }
   else if (m.t === 'hurt') { M.me.hp = +m.hp; M.me.armor = +m.a; M.felt(who(m.b)); }
   else if (m.t === 'cap') { const f = M.flags.find(f => f.id === m.id); if (f) { f.owner = m.team; M.captured(f, m.team); } }
-  else if (m.t === 'ammo') { m.add.forEach((n, i) => { const g = M.me.guns[i]; if (g) g.reserve = Math.min(g.w.reserve, g.reserve + (n | 0)); }); if (m.kit) M.me.kits++; emit('ammo', { amount: m.add[0] + m.add[1], kit: !!m.kit }); play('reload', .8); }
+  else if (m.t === 'ammo') { m.add.forEach((n, i) => { const g = M.me.guns[i]; if (g) g.reserve = Math.min(g.w.reserve, g.reserve + (n | 0)); }); if (m.kit) M.me.kits++; emit('ammo', { amount: m.add[0] + m.add[1], kit: !!m.kit }); play('ammo', .8); }
   else if (m.t === 'drops') M.drops.show(m.l.filter(a => fine(a, 5)));
   else if (m.t === 'board') for (const [n, k, d, s] of m.l) { const p = who(n); if (p) { p.kills = +k; p.deaths = +d; p.score = +s; } }
   else if (m.t === 'roster') M.setRoster(m.list);

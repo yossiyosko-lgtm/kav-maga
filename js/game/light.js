@@ -9,7 +9,7 @@ export const HAZE = new THREE.Color(0xb9bdb8);
 const one = new THREE.Data3DTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1); one.needsUpdate = true;
 const none = new THREE.DepthTexture(1, 1); none.compareFunction = THREE.AlwaysCompare; none.needsUpdate = true; // no shadow anywhere
 export const U = { uAir: { value: one }, uAirMin: { value: V() }, uAirSize: { value: V(1, 1, 1) }, uCell: { value: .5 }, uSunDir: { value: V(-.5, .7, .4).normalize() }, uSunColor: { value: new THREE.Color(0xffdcae).multiplyScalar(3.6) }, uFlash: { value: new THREE.Vector4() }, uGrime: { value: null },
-  uShadow: { value: none }, uShadowAt: { value: new THREE.Matrix4().set(0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, 1) }, uShadowSize: { value: new THREE.Vector2(1, 1) }, uMoving: { value: none }, uMovingAt: { value: new THREE.Matrix4() }, uMovingOn: { value: 0 } };
+  uShadow: { value: none }, uShadowAt: { value: new THREE.Matrix4().set(0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, 1) }, uShadowSize: { value: new THREE.Vector2(1, 1) }, uShadowOff: { value: .05 }, uZoneAt: { value: new THREE.Matrix4() }, uZoneOn: { value: 0 }, uMoving: { value: none }, uMovingAt: { value: new THREE.Matrix4() }, uMovingOn: { value: 0 } };
 
 export const SKY = /* glsl */`
 uniform highp sampler3D uAir; uniform vec3 uAirMin, uAirSize, uSunDir; uniform float uCell; uniform vec4 uFlash;
@@ -20,9 +20,10 @@ vec3 flashAt(vec3 p, vec3 n) { if (uFlash.w <= 0.) return vec3(0.); vec3 to = uF
 `;
 // Four reads that the graphics card itself blends give a soft clean edge three texels wide
 export const SUN = /* glsl */`
-uniform highp sampler2DShadow uShadow, uMoving; uniform mat4 uShadowAt, uMovingAt; uniform vec2 uShadowSize; uniform float uMovingOn; uniform vec3 uSunColor;
+uniform highp sampler2DShadow uShadow, uMoving; uniform mat4 uShadowAt, uZoneAt, uMovingAt; uniform vec2 uShadowSize; uniform float uMovingOn, uShadowOff, uZoneOn; uniform vec3 uSunColor;
 float sunAt(vec3 p, vec3 n) {
-  vec3 q = (uShadowAt * vec4(p + n * .05, 1.)).xyz;
+  vec3 q = (uShadowAt * vec4(p + n * uShadowOff, 1.)).xyz;
+  if (uZoneOn > 0.) { vec3 z = (uZoneAt * vec4(p + n * .06, 1.)).xyz, d = abs(z - .5); if (max(d.x, d.y) < .498) q = vec3(z.x * .5, z.yz); } // large maps: a second, sharp picture of the place where the battle is, on the left half
 #ifdef LITE
   float a = texture(uShadow, q);
 #else
@@ -79,14 +80,20 @@ export function makeSky(sun) {
   m.onBeforeRender = (r, s, cam) => { m.matrixWorld.makeScale(cam.far * .9, cam.far * .9, cam.far * .9).setPosition(cam.matrixWorld.elements[12], cam.matrixWorld.elements[13], cam.matrixWorld.elements[14]); m.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse, m.matrixWorld); }; return m;
 }
 
+// The map in one plain material, for pictures that only ask how far things are. Prepared maps bring a material for leaves and fences, and a simple shape of what is far.
+function dark(map, look, simple) {
+  const scene = new THREE.Scene(), plain = new THREE.MeshBasicMaterial(look), was = []; scene.children = [map]; scene.matrixWorldAutoUpdate = false;
+  map.traverse(o => { if (!o.isMesh) return; const { far, near, dark, glass } = o.userData; was.push([o, o.material, o.visible, o.frustumCulled]); o.material = dark ?? plain; o.visible = !glass && !(simple ? far : near); }); return { scene, done() { for (const [o, m, v, c] of was) { o.material = m; o.visible = v; o.frustumCulled = c; } plain.dispose(); scene.children = []; } };
+}
 // Works for any map: depth pictures of it from many places in the sky, added up into the 3D picture.
 let air = null;
-export function bakeAir(renderer, map, bounds) {
-  const size = bounds.getSize(V()).addScalar(1), min = bounds.min.clone().subScalar(.5); size.y = Math.min(size.y, 40); const cell = Math.max(.5, Math.max(size.x, size.z) / 160), w = Math.ceil(size.x / cell), d = Math.ceil(size.z / cell), h = Math.min(64, Math.ceil(size.y / cell)), N = 32;
-  const rt = new THREE.WebGL3DRenderTarget(w, h, d, { depthBuffer: false }); rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter; rt.texture.wrapS = rt.texture.wrapT = rt.texture.wrapR = THREE.ClampToEdgeWrapping;
+// area: the part of the map that gets it (large maps), fine: how many cells along the longer side
+export function bakeAir(renderer, map, bounds, area = bounds, fine = 160) {
+  const size = area.getSize(V()).addScalar(1), min = area.min.clone().subScalar(.5); size.y = Math.min(size.y, 40); const cell = Math.max(.5, Math.max(size.x, size.z) / fine), w = Math.ceil(size.x / cell), d = Math.ceil(size.z / cell), h = Math.min(64, Math.ceil(size.y / cell)), N = 32;
+  const rt = new THREE.WebGL3DRenderTarget(w, h, d, { depthBuffer: false, format: THREE.RedFormat }); rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter; rt.texture.wrapS = rt.texture.wrapT = rt.texture.wrapR = THREE.ClampToEdgeWrapping;
   const R = bounds.getSize(V()).length() / 2 + 1, mid = bounds.getCenter(V()), cam = new THREE.OrthographicCamera(-R, R, R, -R, 0, R * 2), P = Math.min(2048, Math.max(768, Math.ceil(R * 2 / .09))), shot = new THREE.WebGLRenderTarget(P, P, { depthTexture: new THREE.DepthTexture(P, P, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-  const scene = new THREE.Scene(); scene.children = [map]; scene.matrixWorldAutoUpdate = false; scene.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-  const mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { t: { value: shot.depthTexture }, m: { value: new THREE.Matrix4() }, min: { value: min }, cell: { value: cell }, z: { value: 0 }, bias: { value: .12 / (R * 2) }, k: { value: 0 } },
+  const { scene, done } = dark(map, { side: THREE.DoubleSide }, true);
+  const mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { t: { value: shot.depthTexture }, m: { value: new THREE.Matrix4() }, min: { value: min }, cell: { value: cell }, z: { value: 0 }, bias: { value: Math.max(.12, R * 2 / P * 1.2) / (R * 2) }, k: { value: 0 } },
     vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform highp sampler2D t; uniform mat4 m; uniform vec3 min; uniform float cell, z, bias, k; void main() { vec4 p = m * vec4(min + vec3(gl_FragCoord.xy, z + .5) * cell, 1.); vec3 q = p.xyz * .5 + .5; gl_FragColor = vec4(step(q.z - bias, texture2D(t, q.xy).r) * k); }' });
   const quad = new FullScreenQuad(mat), was = { auto: renderer.autoClear, tone: renderer.toneMapping, sh: renderer.shadowMap.enabled, c: renderer.getClearColor(new THREE.Color()), a: renderer.getClearAlpha() }; renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = false; renderer.setClearColor(0, 0);
   for (let i = 0; i < d; i++) { renderer.setRenderTarget(rt, i); renderer.clear(); }
@@ -94,20 +101,23 @@ export function bakeAir(renderer, map, bounds) {
     const y = .12 + .86 * (i + .5) / N, a = i * 2.39996, r = Math.sqrt(1 - y * y); cam.position.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(R).add(mid); cam.lookAt(mid); cam.updateMatrixWorld(); renderer.autoClear = true; renderer.setRenderTarget(shot); renderer.render(scene, cam);
     mat.uniforms.m.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); mat.uniforms.k.value = (.45 + 1.1 * y) / N; renderer.autoClear = false; for (let z = 0; z < d; z++) { mat.uniforms.z.value = z; renderer.setRenderTarget(rt, z); quad.render(renderer); }
   }
-  renderer.setRenderTarget(null); renderer.autoClear = was.auto; renderer.toneMapping = was.tone; renderer.shadowMap.enabled = was.sh; renderer.setClearColor(was.c, was.a); shot.depthTexture.dispose(); shot.dispose(); mat.dispose(); quad.dispose(); scene.overrideMaterial.dispose(); scene.children = [];
+  renderer.setRenderTarget(null); renderer.autoClear = was.auto; renderer.toneMapping = was.tone; renderer.shadowMap.enabled = was.sh; renderer.setClearColor(was.c, was.a); shot.depthTexture.dispose(); shot.dispose(); mat.dispose(); quad.dispose(); done();
   air?.dispose(); air = rt; U.uAir.value = rt.texture; U.uAirMin.value.copy(min); U.uAirSize.value.set(w, h, d).multiplyScalar(cell); U.uCell.value = cell; return { w, h, d };
 }
 
 // The shadow of the map itself. It never moves, so it is drawn once, as sharp as memory allows.
 let cast = null;
-export function bakeSun(renderer, map, bounds, S) {
-  const cam = new THREE.OrthographicCamera(), c = bounds.getCenter(V()), p = V(), box = new THREE.Box3(); cam.position.copy(c).addScaledVector(U.uSunDir.value, bounds.getSize(V()).length()); cam.lookAt(c); cam.updateMatrixWorld();
-  for (let i = 0; i < 8; i++) box.expandByPoint(p.set(i & 1 ? bounds.min.x : bounds.max.x, i & 2 ? bounds.min.y : bounds.max.y, i & 4 ? bounds.min.z : bounds.max.z).applyMatrix4(cam.matrixWorldInverse));
-  Object.assign(cam, { left: box.min.x - .5, right: box.max.x + .5, bottom: box.min.y - .5, top: box.max.y + .5, near: -box.max.z - .5, far: -box.min.z + .5 }); cam.updateProjectionMatrix();
-  const depthTexture = new THREE.DepthTexture(S, S, THREE.UnsignedShortType); depthTexture.compareFunction = THREE.LessEqualCompare; depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
-  const rt = new THREE.WebGLRenderTarget(S, S, { depthTexture, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), scene = new THREE.Scene(), on = renderer.shadowMap.enabled; scene.children = [map]; scene.matrixWorldAutoUpdate = false; scene.overrideMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
-  renderer.shadowMap.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.shadowMap.enabled = on; scene.overrideMaterial.dispose(); scene.children = [];
-  cast?.depthTexture.dispose(); cast?.dispose(); cast = rt; U.uShadow.value = depthTexture; U.uShadowSize.value.set(S, S); U.uShadowAt.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+export function bakeSun(renderer, map, bounds, S, zone = null) {
+  const { scene, done } = dark(map, { side: THREE.DoubleSide, colorWrite: false }), on = renderer.shadowMap.enabled, W = zone ? S * 2 : S, depthTexture = new THREE.DepthTexture(W, S, THREE.UnsignedShortType); depthTexture.compareFunction = THREE.LessEqualCompare; depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+  const rt = new THREE.WebGLRenderTarget(W, S, { depthTexture, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); renderer.shadowMap.enabled = false; renderer.setRenderTarget(rt); renderer.clear(); const auto = renderer.autoClear; renderer.autoClear = false;
+  const shoot = (b, x, w, into) => {
+    const cam = new THREE.OrthographicCamera(), c = bounds.getCenter(V()), p = V(), box = new THREE.Box3(), deep = new THREE.Box3(); cam.position.copy(c).addScaledVector(U.uSunDir.value, bounds.getSize(V()).length()); cam.lookAt(c); cam.updateMatrixWorld();
+    for (const [from, to] of [[b, box], [bounds, deep]]) for (let i = 0; i < 8; i++) to.expandByPoint(p.set(i & 1 ? from.min.x : from.max.x, i & 2 ? from.min.y : from.max.y, i & 4 ? from.min.z : from.max.z).applyMatrix4(cam.matrixWorldInverse));
+    Object.assign(cam, { left: box.min.x - .5, right: box.max.x + .5, bottom: box.min.y - .5, top: box.max.y + .5, near: -deep.max.z - .5, far: -deep.min.z + .5 }); cam.updateProjectionMatrix(); rt.viewport.set(x, 0, w, S); rt.scissor.set(x, 0, w, S); rt.scissorTest = true; renderer.setRenderTarget(rt); renderer.render(scene, cam);
+    into.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse); return (box.max.x - box.min.x) / w;
+  };
+  if (zone) shoot(zone, 0, S, U.uZoneAt.value); const texel = shoot(bounds, zone ? S : 0, S, U.uShadowAt.value); if (zone) U.uShadowAt.value.premultiply(new THREE.Matrix4().set(.5, 0, 0, .5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+  renderer.autoClear = auto; renderer.setRenderTarget(null); renderer.shadowMap.enabled = on; done(); cast?.depthTexture.dispose(); cast?.dispose(); cast = rt; U.uShadow.value = depthTexture; U.uShadowSize.value.set(W, S); U.uZoneOn.value = zone ? 1 : 0; U.uShadowOff.value = zone ? Math.max(.05, texel * 1.6) : .05;
 }
 // The people: a small picture of what stands near the camera, drawn again as they move
 export class Moving {

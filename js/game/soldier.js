@@ -1,6 +1,7 @@
 // The human character: procedural animation, two-handed weapon IK, ragdoll and per-limb hit zones.
 // Bones in assets/soldier.glb have identity rest rotations; the model faces +Z and its left side is +X.
 import * as THREE from 'three';
+import { supportShoulder, fitSupportWrist } from '../sim/support-hand.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { lit } from './light.js';
@@ -14,7 +15,9 @@ const V = (x = 0, y = 0, z = 0) => { const v = vs[vi = (vi + 1) % RING]; v.x = x
 const { clamp, lerp, smoothstep } = THREE.MathUtils, X = keep(V(1)), Y = keep(V(0, 1)), TAU = Math.PI * 2;
 const turned = new THREE.Euler(), euler = (x, y = 0, z = 0) => Q().setFromEuler(turned.set(x, y, z, 'YXZ'));
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
-const sphere = new THREE.Sphere(keep(V()), 1.5), up = keep(V()); let template, maps = {}, REST = {}, OVER = {}, LEN = {}, HAND = {}, blob;
+const sphere = new THREE.Sphere(keep(V()), 1.5), up = keep(V()), OVER = {}; let base, maps = {}, blob;
+// The measures of the body in work: where the joints stand at rest, how long the limbs are, how the hands lie. Every character has its own set (kit), and use() puts it in place before any calculation.
+let REST, LEN, HAND; const use = kit => { REST = kit.REST; LEN = kit.LEN; HAND = kit.HAND; };
 
 // Cheap lit materials, shared by everybody who has the same colours. All people use the same pictures: a different tone costs no download.
 const made = new Map(), BRIGHT = { skin: 1.75, cloth: 1.35, gear: 1.35 };
@@ -28,16 +31,22 @@ const gunDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPack
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // seen only by the sun: a light copy of the body that throws the shadow
 const TONES = [0xffffff, 0xf6e9e0, 0xe2cabb, 0xc4a694, 0x93705d, 0xf0ddd0], DRESS = { a: [0xffffff, 0xf3efe4, 0xe6ead9], b: [0x8f9aa6, 0x86909a, 0x99a0a3] };
 export async function loadSoldier(progress) {
-  const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb', progress); template = gltf.scene; template.updateMatrixWorld(true);
+  const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb', progress), template = gltf.scene, REST = {}; template.updateMatrixWorld(true);
   template.traverse(o => { if (o.isBone) { REST[o.name] = keep(o.getWorldPosition(V())); OVER[o.name] = o.parent.isBone ? o.parent.name : null; } if (o.isMesh) { const n = o.material.name; unpack(o.geometry); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
+  base = measures(template, REST);
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+}
+// scene: a loaded character. REST: the place of each bone at rest, by the names of soldier.glb. drop: how much lower than the soldier's shoulder this one holds the weapon
+export function measures(scene, REST, drop = V()) {
+  const LEN = {}, HAND = {};
   for (const s of 'LR') {
     LEN['arm' + s] = [REST['uarm' + s].distanceTo(REST['larm' + s]), REST['larm' + s].distanceTo(REST['hand' + s])];
     LEN['leg' + s] = [REST['uleg' + s].distanceTo(REST['lleg' + s]), REST['lleg' + s].distanceTo(REST['foot' + s])];
     const h = REST['hand' + s], a = REST['fing1' + s].clone().sub(h).normalize(), t = REST['index1' + s].clone().sub(REST['fing1' + s]); t.addScaledVector(a, -t.dot(a)).normalize();
     const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
   }
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  return { scene, REST, LEN, HAND, drop: keep(drop) };
 }
 const frame = new THREE.Matrix4();
 function basis(a, t) { const m = frame, z = V().crossVectors(a, t); return Q().setFromRotationMatrix(m.makeBasis(a, t, z)); }
@@ -51,11 +60,11 @@ function bend(root, target, [l1, l2], pole) {
 // R and P hold the turn and the place of every bone, measured from the person and not from the bone above it. That is also what the graphics card needs, so they go straight into its table
 // (skeleton.update), only when the pose really changed. The thirty bone objects of three.js stay out of the scene: walking through them for twelve people cost more than the animation itself.
 class Rig {
-  constructor(meshes) {
-    this.group = new THREE.Group(); this.model = clone(template); this.model.rotation.y = Math.PI; this.group.add(this.model); this.P = {}; this.R = {}; this.mesh = { near: [], far: [] };
-    const roots = []; this.model.traverse(o => { if (o.isBone) { if (!o.parent.isBone) roots.push(o); this.R[o.name] = keep(Q()); this.P[o.name] = keep(REST[o.name]); } });
+  constructor(meshes, kit = base) {
+    use(kit); this.kit = kit; this.group = new THREE.Group(); this.model = clone(kit.scene); this.model.rotation.y = Math.PI; this.group.add(this.model); this.P = {}; this.R = {}; this.mesh = { near: [], far: [] };
+    const roots = []; this.model.traverse(o => { if (o.isBone && !o.parent.isBone) roots.push(o); }); for (const n in REST) { this.R[n] = keep(Q()); this.P[n] = keep(REST[n]); }
     const drop = []; this.model.traverse(o => { if (!o.isMesh) return; if (o.name === 'mesh_shadow' && !meshes) { this.caster = o; o.visible = false; return; } const far = o.name.startsWith('mesh_lod'), k = o.name.replace('mesh_', '').replace('lod_', ''); if (meshes && (far || !meshes.includes(k))) return drop.push(o); this.mesh[far ? 'far' : 'near'].push(o); }); drop.forEach(o => o.removeFromParent());
-    const parts = [...this.mesh.near, ...this.mesh.far, ...(this.caster ? [this.caster] : [])]; const { skeleton } = parts[0], order = skeleton.bones.map((b, i) => ({ r: this.R[b.name], p: this.P[b.name], e: skeleton.boneInverses[i].elements })); // one table per character
+    const parts = [...this.mesh.near, ...this.mesh.far, ...(this.caster ? [this.caster] : [])]; const { skeleton } = parts[0], order = skeleton.bones.map((b, i) => { const [r, p] = this.joint(b.name); return { r, p, e: skeleton.boneInverses[i].elements }; }); // one table per character
     for (const o of parts) { o.skeleton = skeleton; o.bindMode = THREE.DetachedBindMode; o.bindMatrix.identity(); o.bindMatrixInverse.identity(); this.model.add(o); o.matrix.identity(); o.matrixAutoUpdate = false; o.updateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld; } for (const o of roots) o.removeFromParent();
     this.moved = true; skeleton.update = () => {
       if (!this.moved) return; this.moved = false; const out = skeleton.boneMatrices; let k = 0;
@@ -65,14 +74,18 @@ class Rig {
       } if (skeleton.boneTexture) skeleton.boneTexture.needsUpdate = true;
     };
   }
+  joint(name) { return [this.R[name], this.P[name]]; } // which turn and place move a bone of the drawn model
   // World (model-space) rotation of a bone; position follows from its parent.
   set(n, q) { this.R[n].copy(q); const p = OVER[n]; if (p) this.P[n].copy(REST[n]).sub(REST[p]).applyQuaternion(this.R[p]).add(this.P[p]); return this; }
   dir(n, child, d, twistFrom) { const base = this.R[twistFrom ?? OVER[n]], rest = REST[child].clone().sub(REST[n]).normalize(), loc = d.clone().normalize().applyQuaternion(base.clone().invert()); this.set(n, base.clone().multiply(Q().setFromUnitVectors(rest, loc))); }
   flush() { this.moved = true; }
   // Grip: palm centre reaches `at`, fingers along `a`, thumb side along `t`.
-  arm(s, at, a, t, pole, curl = 1) {
+  arm(s, at, a, t, pole, curl = 1, contact = 0) {
     const H = HAND[s], q = ortho(a, t).multiply(H.inv), A = H.a.clone().applyQuaternion(q), N = H.n.clone().applyQuaternion(q), wrist = at.clone().addScaledVector(A, -.085).addScaledVector(N, -.028);
-    this.set('uarm' + s, this.R['clav' + s]); const root = this.P['uarm' + s], el = bend(root, wrist, LEN['arm' + s], pole);
+    this.set('uarm' + s, this.R['clav' + s]); const root = this.P['uarm' + s];
+    if (this.supportGrip && s === 'L' && contact > 0)
+      fitSupportWrist(wrist, root, LEN.armL, this.weapon.quaternion, contact);
+    const el = bend(root, wrist, LEN['arm' + s], pole);
     this.dir('uarm' + s, 'larm' + s, el.clone().sub(root)); this.set('larm' + s, this.R['uarm' + s]); const fd = wrist.clone().sub(this.P['larm' + s]); this.dir('larm' + s, 'hand' + s, fd);
     const ax = REST['hand' + s].clone().sub(REST['larm' + s]).normalize(), rel = this.R['larm' + s].clone().invert().multiply(q), dot = rel.x * ax.x + rel.y * ax.y + rel.z * ax.z; let tw = 2 * Math.atan2(dot, rel.w); if (tw > Math.PI) tw -= TAU; if (tw < -Math.PI) tw += TAU;
     this.R['larm' + s].multiply(Q().setFromAxisAngle(ax, clamp(tw * .5, -1.3, 1.3))); this.set('hand' + s, q);
@@ -84,9 +97,9 @@ export class Soldier extends Rig {
   static lazy = 0; // a slow processor: poses further away are worked out less often
   // look: { team, seed }. The seed decides the face, so every player sees the same person without sending anything.
   constructor(color, weapon, look = {}) {
-    super(); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = this.ln = 0; this.flinch = keep(V()); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
+    super(null, look.kit); this.take(weapon); this.phase = Math.random(); this.vf = this.vs = this.move = this.air = this.cr = this.sl = this.ready = this.ln = 0; this.flinch = keep(V()); this.kick = 0; this.lastYaw = null; this.turn = 0; this.zones = []; this.steps = 0;
     const h = Math.imul((look.seed ?? 0) + 11, 2654435761) >>> 0, any = (n, k) => (h >>> k) % n, kit = any(4, 5), dress = DRESS[look.team] ?? DRESS.a, cloth = dress[any(3, 9)], wear = { wrap: kit === 1 || kit === 2, glasses: kit === 2 || kit === 3 }; // bare face, face wrap, both, glasses
-    for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
+    if (this.kit === base) for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
   }
   detail(dist) { const far = dist > 7.5; for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
@@ -104,7 +117,7 @@ export class Soldier extends Rig {
     // Far or unseen characters refresh their bones less often; position and hit zones still move every frame.
     this.owed = (this.owed || 0) + dt; const lazy = Soldier.lazy, every = this.rag || !this.zones.length ? 1 : this.seen === false ? 3 + lazy : dist > 16 ? 2 + (lazy >> 1) : dist > 7.5 && lazy ? 2 : 1;
     if ((this.tick = (this.tick || 0) + 1) % every) { const d = s.feet.clone().sub(this.group.position); this.group.position.copy(s.feet); for (const z of this.zones) { z.a.add(d); z.b.add(d); } this.head.add(d); return; }
-    dt = Math.min(.1, this.owed); this.owed = 0;
+    dt = Math.min(.1, this.owed); this.owed = 0; use(this.kit);
     this.rag = null; this.shadow.visible = true; this.group.position.copy(s.feet); this.group.rotation.y = s.yaw;
     const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw), f = -s.vel.x * sy - s.vel.z * cy, l = -s.vel.x * cy + s.vel.z * sy; // forward / left speed
     this.vf = damp(this.vf, f, 12, dt); this.vs = damp(this.vs, l, 12, dt); const v = Math.hypot(this.vf, this.vs), mv = smoothstep(v, .15, 1.2), run = clamp(v / 7, 0, 1);
@@ -131,9 +144,10 @@ export class Soldier extends Rig {
     const pitch = s.pitch * .85, blade = -.34 * (.5 + .5 * Math.max(0, this.ready)), sway = Math.sin(this.phase * TAU) * .10 * mv * run;
     const up = (k, extra = 0) => euler(lean * (.5 + k * .4) - pitch * k * .75 + breath + fz * k * .5 - this.kick * .03 * k + extra, lerp(hipYaw, blade - sway, k), -fx * k * .4 + this.sl * .1 + this.ln * (.26 + k * .36));
     this.set('spine', up(.25)); this.set('spine1', up(.55)); this.set('chest', up(1)); this.set('neck', euler(-pitch * .6 + lean * .4, blade * .4, fx * .1)); this.set('head', euler(-pitch * .9 + .06 + .1 * Math.max(0, this.ready) - fz * .2, -.05 + glance, .17 * Math.max(0, this.ready) - shift + this.ln * .3));
-    this.set('clavL', this.R.chest); this.set('clavR', this.R.chest);
+    this.supportGrip = this.kit === base && !this.weapon.userData.pistol;
+    this.set('clavL', this.supportGrip ? supportShoulder(this.R.chest) : this.R.chest); this.set('clavR', this.R.chest);
     const w = this.weapon.userData, r = this.ready, down = clamp(1 - Math.abs(r) * (r > 0 ? 1 : 0), 0, 1);
-    const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready), .115).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);
+    const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready), .115).add(this.kit.drop).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);
     const aim = euler(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, down * .35 + (r < 0 ? -r * .45 : 0), this.ln * .2); // muzzle lowered when nobody is around
     const fwd = V(0, 0, 1).applyQuaternion(aim); this.weapon.position.copy(pocket).addScaledVector(fwd, w.butt - this.kick * .035).add(V(0, -.02 - down * .05, 0)); this.weapon.quaternion.copy(aim).multiply(Q().setFromAxisAngle(Y, Math.PI));
     const act = s.reload ? reloadPose(w, s.reload, s.empty) : rest(w);
@@ -165,7 +179,7 @@ export class Soldier extends Rig {
     const wq = this.weapon.getWorldQuaternion(Q()); this.drop = { pos: keep(this.weapon.getWorldPosition(V())), q: keep(wq), v: vel.clone().multiplyScalar(.5).addScaledVector(push, .4).add(V(0, .6, 0)), spin: 1 };
   }
   fall(dt) {
-    const g = this.rag; if (!g || g.age > 2.2) return; g.acc = Math.min(.05, g.acc + dt); g.age += dt; const P = Object.values(g.p);
+    const g = this.rag; if (!g || g.age > 2.2) return; use(this.kit); g.acc = Math.min(.05, g.acc + dt); g.age += dt; const P = Object.values(g.p);
     while (g.acc >= 1 / 60) {
       g.acc -= 1 / 60; for (const q of P) { const v = q.x.clone().sub(q.o).multiplyScalar(.985); q.o.copy(q.x); q.x.add(v); q.x.y -= 9.8 / 3600; if (Math.abs(q.x.x - q.o.x) + Math.abs(q.x.z - q.o.z) > .02) q.f = g.floorAt(q.x, q.f); }
       for (let i = 0; i < 7; i++) { for (const { a, b, d, min } of g.L) { const e = b.x.clone().sub(a.x), len = e.length() || 1e-4; if (min && len >= min) continue; e.multiplyScalar((len - (min || d)) / len * .5); a.x.add(e); b.x.sub(e); }
@@ -183,20 +197,22 @@ export class Soldier extends Rig {
     this.weapon.position.copy(this.drop.pos); this.weapon.quaternion.copy(this.drop.q); this.flush();
   }
 }
+export { V, Q, keep, euler, damp, bend, ortho, grip, use, unpack };
 function basis2(lat, up) { const z = V().crossVectors(lat, up).normalize(), u = V().crossVectors(z, lat).normalize(); return Q().setFromRotationMatrix(frame.makeBasis(lat, u, z)); }
 // Puts both hands on the weapon. The weapon is in the rig's model space, barrel along its local -Z.
 function grip(rig, weapon, p, poleR, poleL) {
   const w = weapon.userData, q = weapon.quaternion, at = (x, y, z) => V(x, y, z).multiply(weapon.scale).applyQuaternion(q).add(weapon.position), d = (x, y, z) => V(x, y, z).applyQuaternion(q);
   const turn = (a, b, k) => d(...a).lerp(d(...b), k), hold = [[.45, -.3, -1], [0, 1, -.1]], under = [[.9, .45, -.3], [.1, .1, -1]], [a, t] = w.pistol ? hold : under; // hand directions: around a handle, or under the fore-end
   rig.arm('R', at(...p.r), turn([-.25, -.12, -1], [-.8, .2, -.6], p.rk), turn([0, 1, -.1], [0, .8, .5], p.rk), poleR);
-  rig.arm('L', at(...p.l), turn(a, hold[0], p.lk), turn(t, hold[1], p.lk), poleL, w.pistol ? 1.05 : .9 + p.lk * .1);
+  rig.arm('L', at(...p.l), turn(a, hold[0], p.lk), turn(t, hold[1], p.lk), poleL, w.pistol ? 1.05 : .9 + p.lk * .1, 1 - p.lk);
 }
 
 // First-person arms: same sleeves and gloves, shoulders fixed just outside the view.
 export class Arms extends Rig {
-  constructor() { super(['sleeves', 'gloves']); this.group.scale.setScalar(.8); this.group.position.set(0, -1.44, -.12); this.tmp = new THREE.Object3D(); for (const n of ['hips', 'spine', 'spine1', 'chest', 'neck', 'head', 'clavL', 'clavR']) this.set(n, Q()); const reach = V(-.1, -.06, .3); this.P.clavL.add(reach); } // left shoulder forward, so the hand reaches the fore-end
+  constructor(kit, meshes = ['sleeves', 'gloves']) { super(meshes, kit); this.group.scale.setScalar(.8); this.group.position.set(0, -1.44, -.12); this.tmp = new THREE.Object3D(); for (const n of ['hips', 'spine', 'spine1', 'chest', 'neck', 'head', 'clavL', 'clavR']) this.set(n, Q()); const reach = V(-.1, -.06, .3); this.P.clavL.add(reach); } // left shoulder forward, so the hand reaches the fore-end
   update(gunRoot, gun, act) {
     // gun transform in camera space -> rig model space
+    use(this.kit);
     const t = this.tmp, s = this.group.scale.x, turn = Q().setFromAxisAngle(Y, Math.PI); t.userData = gun.userData; t.quaternion.copy(turn).multiply(gunRoot.quaternion); t.position.copy(gunRoot.position).sub(this.group.position).divideScalar(s).applyQuaternion(turn); t.scale.copy(gunRoot.scale).divideScalar(s);
     grip(this, t, act, V(-.8, -1, -.2), V(.7, -1, -.2)); this.flush();
   }

@@ -68,17 +68,18 @@ export class Gear {
   add(p, kind, pos, v, id = null) { const body = this.pool[kind].pop() ?? model(kind); if (!body.parent) this.m.root.add(body); body.visible = true; body.scale.setScalar(1.25); const n = { id, kind, by: p, pos: pos.clone(), v: v.clone(), t: NADES[kind].fuse, spin: Math.random() * 6, body }; p.tossedAt = this.m.now; this.list.push(n); return n; }
   // The real throw. Runs at the host (for everybody) and at the guest who throws.
   toss(p, kind, pos, v) {
-    const { m } = this; if (!(p[kind] > 0)) return; p[kind]--; p.shield = 0; play('swap', p === m.me ? 1.2 : .3);
+    const { m } = this; if (!(p[kind] > 0)) return; p[kind]--; p.shield = 0; play('swap', p === m.me ? 1.2 : .8, p === m.me ? {} : this.from(pos));
     if (m.client) { this.add(p, kind, pos, v); m.net.send({ t: 'nade', k: kind, at: vec(pos), v: vec(v) }); return; }
     const n = this.add(p, kind, pos, v, ++this.id); m.net?.all({ t: 'nade', id: n.id, n: p.n, k: kind, at: vec(pos), v: vec(v) });
   }
   // News from the host
   shown(id, p, kind, pos, v) { const mine = p === this.m.me && this.list.find(n => n.id === null && n.kind === kind); if (mine) mine.id = id; else this.add(p, kind, pos, v, id); }
   boom(id, kind, pos, by) { const n = this.list.find(q => q.id === id) ?? this.list.find(q => q.id === null && q.by === by && q.kind === kind); if (n) { this.put(n); this.list.splice(this.list.indexOf(n), 1); } this.effect(kind, pos); }
+  from(pos) { return { source: pos, listener: this.m.world.camera }; } // audio.js pans it and lowers it with the distance
   effect(kind, pos) {
     const { m } = this, d = m.world.camera.position.distanceTo(pos);
-    if (kind === 'frag') { m.fx.blast(pos); play('heavy', clamp(1.7 - d / 45, .12, 1.6)); setTimeout(() => play('slide', clamp(1.2 - d / 50, 0, 1)), 60); const k = clamp(1 - d / 22, 0, 1); if (m.me.alive && k) { m.me.joltV += (Math.random() < .5 ? -1 : 1) * k * k * 5; m.me.fear = Math.min(1, m.me.fear + k * .9); } return; }
-    play('slide', clamp(1.5 - d / 25, .05, 1.3)); let sum = 0; const o = pos.clone().add(V(0, .7, 0)); for (let i = 0; i < 8; i++) { const h = m.world.ray(o, V(Math.cos(i * .785), 0, Math.sin(i * .785)), SMOKE.size); sum += Math.min(SMOKE.size, (h ? h.distance : SMOKE.size) + .5); } // fills a small room, spreads in the open
+    if (kind === 'frag') { m.fx.blast(pos); play('explosion', clamp(1.6 + d / 40, 1.6, 2), { ...this.from(pos), gun: true, indoor: !!m.world.ray(pos, V(0, 1, 0), 8) }); const k = clamp(1 - d / 22, 0, 1); if (m.me.alive && k) { m.me.joltV += (Math.random() < .5 ? -1 : 1) * k * k * 5; m.me.fear = Math.min(1, m.me.fear + k * .9); } return; }
+    play('smoke', 1.3, this.from(pos)); let sum = 0; const o = pos.clone().add(V(0, .7, 0)); for (let i = 0; i < 8; i++) { const h = m.world.ray(o, V(Math.cos(i * .785), 0, Math.sin(i * .785)), SMOKE.size); sum += Math.min(SMOKE.size, (h ? h.distance : SMOKE.size) + .5); } // fills a small room, spreads in the open
     if (this.clouds.length >= CLOUDS) this.clouds.shift(); this.clouds.push({ pos: pos.clone().add(V(0, .9, 0)), full: Math.max(1.8, sum / 8), floor: pos.y - .07, t: 0, r: .1, at: Math.random() * 50 });
   }
   // Thick smoke between two points: nobody can see through it, bots included. Very close people still see each other.
@@ -105,7 +106,7 @@ export class Gear {
   update(dt) {
     const { m } = this, cam = m.world.camera.position; this.acc = Math.min(.1, this.acc + dt); let ticks = 0; while (this.acc >= H) { this.acc -= H; ticks++; }
     for (const n of [...this.list]) {
-      for (let i = 0; i < ticks; i++) { const hit = step(m.world, n); if (hit > 1.5 && n.pos.distanceTo(cam) < 18) play('empty', clamp(hit / 8, .1, .8)); } n.t -= dt; n.spin += Math.min(14, n.v.length() * 2) * dt; n.body.position.copy(n.pos); n.body.rotation.set(n.spin, n.spin * .6, 0);
+      for (let i = 0; i < ticks; i++) { const hit = step(m.world, n); if (hit > 1.5 && n.pos.distanceTo(cam) < 18) play('bounce', clamp(hit / 6, .2, 1), this.from(n.pos)); } n.t -= dt; n.spin += Math.min(14, n.v.length() * 2) * dt; n.body.position.copy(n.pos); n.body.rotation.set(n.spin, n.spin * .6, 0);
       if (n.t > 0) continue; if (m.client) { if (n.t < -2.5) { this.put(n); this.list.splice(this.list.indexOf(n), 1); } continue; } // a guest waits for the host's word
       this.put(n); this.list.splice(this.list.indexOf(n), 1); m.net?.all({ t: 'boom', id: n.id, n: n.by.n, k: n.kind, at: vec(n.pos) }); this.effect(n.kind, n.pos); if (n.kind === 'frag') this.explode(n);
     }

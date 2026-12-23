@@ -5,6 +5,7 @@ import { WEAPONS } from '../core/weapons.js';
 import { MODES } from '../core/rules.js';
 import { SLOTS, OPTIONS, picks, build } from '../core/attachments.js';
 import { weaponBench } from '../game/models.js';
+import { CAST, isCast } from '../game/cast.js';
 import { on } from '../core/bus.js';
 
 const ui = document.getElementById('ui'); let api, bench;
@@ -20,8 +21,8 @@ const slider = (label, key, min, max, step, fmt) => { const out = el('output', {
 export function menu() {
   const gun = k => WEAPONS[settings[k]].name;
   show('menu', el('nav', { className: 'menu' }, el('h1', { className: 'logo' }, 'קו מגע'),
-    el('div', { className: 'links' }, btn('משחק ברשת', lobby), btn('מול בוטים', setup), btn('ציוד ושדרוגים', loadout), btn('מפות', maps), btn('הגדרות', options))),
-    el('p', { className: 'equipped' }, `${settings.name} יוצא עם ${gun('primary')} ו${gun('secondary')}. מפה: ${api.mapName()}`),
+    el('div', { className: 'links' }, btn('משחק ברשת', lobby), btn('מול בוטים', setup), btn('ציוד ושדרוגים', loadout), btn('דמויות', () => people()), btn('מפות', maps), btn('הגדרות', options))),
+    el('p', { className: 'equipped' }, `${settings.name} יוצא עם ${gun('primary')} ו${gun('secondary')}. דמות: ${(CAST[settings.character] ?? CAST.soldier).name}. מפה: ${api.mapName()}`),
     matchMedia('(hover:none) and (pointer:coarse)').matches && el('p', { className: 'note bad' }, 'המשחק דורש מקלדת ועכבר, ולכן צריך לשחק ממחשב.'));
 }
 // Online room: everyone who enters is in the same room. The first one in chooses the settings and when to start.
@@ -43,7 +44,7 @@ function drawLobby() {
   const list = el('ul', { className: 'people' }, ...people.map((p, i) => el('li', {}, el('strong', {}, p.name), i === 0 && el('span', {}, 'מארח'), p.id === room.id && el('span', {}, 'אני'))));
   const fill = el('p', {}, bots ? `${people.length === 1 ? 'שחקן אחד' : people.length + ' שחקנים'} בחדר. בוטים ישלימו את ${bots} המקומות הפנויים.` : `${people.length} שחקנים בחדר. אין מקום לבוטים.`);
   box.replaceChildren(...[note, list, fill, ...(room.host ? [pickOpt('מצב משחק', 'mode', Object.entries(MODES).map(([k, m]) => [k, m.name])), pickOpt('גודל קבוצה', 'size', [2, 4, 6].map(n => [n, `${n} נגד ${n}`])), pickOpt('רמת הבוטים', 'difficulty', LEVELS), btn('התחל משחק', api.startOnline, 'go')]
-    : [el('p', { className: 'waiting' }, room.live ? 'המשחק כבר רץ, נכנסים…' : `ממתינים להתחלה. ההחלטה מתי להתחיל אצל ${people[0]?.name ?? 'המארח'}.`), el('p', { className: 'note' }, `${MODES[opts.mode].name}, ${opts.size} נגד ${opts.size}, בוטים ברמה ${LEVELS.find(l => l[0] === opts.difficulty)?.[1] ?? ''}`)]), btn('ציוד ושדרוגים', () => loadout(lobby), 'quiet')].filter(Boolean));
+    : [el('p', { className: 'waiting' }, room.live ? 'המשחק כבר רץ, נכנסים…' : `ממתינים להתחלה. ההחלטה מתי להתחיל אצל ${people[0]?.name ?? 'המארח'}.`), el('p', { className: 'note' }, `${MODES[opts.mode].name}, ${opts.size} נגד ${opts.size}, בוטים ברמה ${LEVELS.find(l => l[0] === opts.difficulty)?.[1] ?? ''}`)]), el('div', { className: 'row' }, btn('ציוד ושדרוגים', () => loadout(lobby), 'quiet'), btn('דמויות', () => people(lobby), 'quiet'))].filter(Boolean));
   if (focus) [...box.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true });
 }
 on('room', drawLobby);
@@ -76,16 +77,38 @@ function loadout(back) {
   draw(); const reset = btn('הסרת כל השדרוגים מהנשק', () => { const { [bench]: _, ...rest } = settings.builds; set('builds', rest); draw(); }, 'quiet');
   show('loadout', el('section', { className: 'armory' }, el('header', {}, el('h1', {}, 'ציוד ושדרוגים'), guns, btn('חזרה', back, 'quiet')), el('div', { className: 'bench' }, sides[0], el('div', { className: 'show' }, stage, about, stats, reset), sides[1]), weaponBench(stage, () => bench, () => tiles)));
 }
+// Characters. Whoever is picked stands on the map beside the panel and shows his movements (Stand in js/game/cast.js draws him).
+const CLIPS = [['Idle', 'עמידה'], ['Walk', 'הליכה'], ['Run', 'ריצה'], ['Talk', 'דיבור'], ['Wave', 'נפנוף'], ['Aim', 'כיוון נשק']];
+function people(back = menu) {
+  const { show: on } = api, state = el('p', { className: 'note', role: 'status' }), list = el('div', { className: 'choices cast' }), moves = el('div', { className: 'choices' }), own = () => isCast(on.id); let drag = false;
+  const clip = c => { on.clip = c; on.from++; draw(); };
+  const draw = () => {
+    list.replaceChildren(...Object.entries(CAST).map(([id, c]) => el('button', { type: 'button', ariaPressed: String(id === on.id), onclick: () => { on.id = id; set('character', id); on.clip = 'Idle'; draw(); if (isCast(id)) wait(); list.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); } }, el('strong', {}, c.name), el('small', {}, c.about))));
+    moves.replaceChildren(...CLIPS.filter(([c]) => own() || c === 'Idle' || c === 'Aim').map(([c, t]) => el('button', { type: 'button', ariaPressed: String(c === on.clip), onclick: () => { clip(c); [...moves.children].find(b => b.textContent === t)?.focus({ preventScroll: true }); } }, t)));
+  };
+  const wait = async () => { state.textContent = 'טוען את הדמות…'; await api.gather(); state.textContent = on.missing && own() ? 'הדמות לא נטענה. בדקו את החיבור לאינטרנט ובחרו אותה שוב. עד אז תופיעו כלוחם רגיל.' : ''; };
+  on.id = isCast(settings.character) ? settings.character : 'soldier'; on.clip = 'Idle'; draw();
+  show('cast', el('div', { className: 'turn', onpointerdown: e => { drag = true; e.currentTarget.setPointerCapture(e.pointerId); }, onpointerup: () => { drag = false; }, onpointercancel: () => { drag = false; }, onpointermove: e => { if (drag) api.turn(e.movementX * .009); } }),
+    el('section', { className: 'page' }, el('header', {}, el('h1', {}, 'דמויות'), btn('חזרה', () => back(), 'quiet')), list, el('fieldset', {}, el('legend', {}, 'תנועות'), moves), state, el('p', { className: 'note' }, 'הבחירה נשמרת, וכך יראו אתכם השחקנים האחרים ברשת. גוררים את הדמות כדי לסובב אותה.')));
+  if (own()) wait();
+}
 function maps() {
-  const msg = el('p', { className: 'note', role: 'status' }), scale = el('input', { type: 'number', value: 1, min: .001, step: 'any', id: 'scale' });
-  const run = async def => { msg.className = 'note'; msg.textContent = 'טוען מפה…'; try { const i = await api.loadMap(def); msg.textContent = `המפה נטענה: ${i.size[0]}×${i.size[2]} מטר, גובה ${i.size[1]}, ${i.tris.toLocaleString('he')} משולשים. ${i.marked ? 'נמצאו נקודות לידה מסומנות.' : 'אין נקודות לידה מסומנות, אז הן נבחרו אוטומטית.'}`; } catch (e) { console.error(e); msg.className = 'note bad'; msg.textContent = `המפה לא נטענה: ${e.message}`; } };
-  let file; const again = btn('טען שוב בקנה המידה הזה', () => file && run({ id: 'file', name: file.name, file, scale: +scale.value || 1 }), 'quiet');
-  const take = f => { if (!f) return; if (!/\.glb$/i.test(f.name)) { msg.className = 'note bad'; msg.textContent = 'צריך קובץ GLB. אפשר לייצא כזה מ־Blender דרך File, Export, glTF 2.0.'; return; } file = f; run({ id: 'file', name: f.name, file: f, scale: +scale.value || 1 }); };
-  const drop = el('label', { className: 'drop', ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'), ondrop: e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); } }, el('strong', {}, 'גררו לכאן מפת GLB'), el('span', {}, 'או לחצו לבחירת קובץ'), el('input', { type: 'file', accept: '.glb', onchange: e => take(e.target.files[0]) }));
-  page('maps', 'מפות', el('div', { className: 'choices' }, ...api.maps().map(m => btn(m.name, () => run(m)))), drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (1 = יחידה היא מטר, 0.01 = סנטימטר)'), scale, again), msg);
+  const msg = el('div', { className: 'note', role: 'status' }), scale = el('input', { type: 'number', value: 1, min: .001, step: 'any', id: 'scale' }), list = el('div', { className: 'choices' }), some = (a, n = 6) => a.slice(0, n).join(', ') + (a.length > n ? ` ועוד ${a.length - n}` : '');
+  const draw = () => list.replaceChildren(...api.maps().map(m => el('button', { type: 'button', ariaPressed: String(m.name === api.mapName()), onclick: () => run(m) }, m.name)));
+  const tell = (bad, ...lines) => { msg.className = 'note' + (bad ? ' bad' : ''); msg.replaceChildren(...lines.filter(Boolean).map(t => el('p', {}, t))); };
+  const run = async def => { tell(false, 'טוען מפה…'); try { const i = await api.loadMap(def), r = i.report; draw(); if (r) scale.value = r.scale; again.hidden = !r;
+    tell(false, `המפה נטענה: ${Math.round(i.size[0])} על ${Math.round(i.size[2])} מטר, גובה ${Math.round(i.size[1])}, ${i.tris.toLocaleString('he')} משולשים.`, r && (r.marked ? 'נמצאו נקודות לידה מסומנות.' : 'אין במפה נקודות לידה מסומנות, אז נבחר אזור הקרב שיש בו הכי הרבה מחסות.'), r && 'המפה נשמרה בדפדפן הזה ותהיה כאן גם בפעם הבאה.', ...(r?.warn ?? []), r?.missing.length && `תמונות שלא נמצאו: ${some(r.missing)}.`); }
+    catch (e) { console.error(e); tell(true, `המפה לא נטענה: ${e.message}.`); } };
+  let files, name; const load = () => run({ id: 'mine', name, files, scale: touched ? +scale.value || 0 : 0 }); let touched = false; scale.oninput = () => { touched = true; };
+  const again = btn('טען שוב בקנה המידה הזה', () => files && load(), 'quiet'); again.hidden = true;
+  const take = async get => { tell(false, 'קורא את הקבצים…'); try { files = await get(await import('../game/mapfiles.js')); const l = files.list, top = l.filter(f => /\.(gltf|glb|fbx|obj|dae)$/i.test(f.path)).sort((a, b) => b.size - a.size)[0].path.split('/'); name = (top.length > 1 && /^(scene|model|untitled|source)\./i.test(top.at(-1)) ? top[0] : top.at(-1).replace(/\.[^.]+$/, '')).slice(0, 40); touched = false; await load(); } catch (e) { console.error(e); tell(true, e.message + '.'); } };
+  const pick = (text, o) => el('label', { className: 'pick' }, text, el('input', { type: 'file', ...o, onchange: e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) take(m => m.fromList(l)); } }));
+  const drop = el('div', { className: 'drop', ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); }, ondrop: e => { e.preventDefault(); drop.classList.remove('over'); const got = { items: [...e.dataTransfer.items].map(i => { const x = i.webkitGetAsEntry?.(); return { webkitGetAsEntry: () => x }; }), files: [...e.dataTransfer.files] }; take(m => m.fromDrop(got)); } },
+    el('strong', {}, 'גררו לכאן את המפה'), el('span', {}, 'תיקייה שלמה, קובץ ZIP או כמה קבצים יחד: glTF, GLB, FBX, OBJ, DAE'), el('div', { className: 'row' }, pick('בחירת תיקייה', { webkitdirectory: true }), pick('בחירת קבצים', { multiple: true, accept: '.zip,.glb,.gltf,.bin,.fbx,.obj,.mtl,.dae,image/*,.tga,.dds,.ktx2,.tif' })));
+  draw(); page('maps', 'מפות', list, drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (פי כמה להגדיל. 0.01 כשהמפה נבנתה בסנטימטרים)'), scale, again), msg);
 }
 function controls() {
-  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['B', 'נפנוף לשלום, בדמות של אריה'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 }
 const optionBody = () => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
   slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),

@@ -1,6 +1,7 @@
 // The player's own weapon and arms on screen: aiming, sway, walking, sprinting, crouching, sliding, climbing, landing, swapping, loading and firing.
 import * as THREE from 'three';
-import { Arms } from './soldier.js';
+import { armsOf, kitOf } from './cast.js';
+import { settings } from '../core/settings.js';
 import { weaponModel } from './models.js';
 import { U } from './light.js';
 import { model } from './gear.js';
@@ -12,13 +13,17 @@ function star() { const c = document.createElement('canvas'); c.width = c.height
 
 export class ViewModel {
   constructor(camera) {
-    this.camera = camera; this.root = new THREE.Group(); this.root.scale.setScalar(S); this.arms = new Arms(); camera.add(this.arms.group, this.root); for (const g of [this.root, this.arms.group, this.arms.model]) g.renderOrder = FIRST;
+    this.camera = camera; this.root = new THREE.Group(); this.root.scale.setScalar(S); this.wear(settings.character); camera.add(this.root); this.root.renderOrder = FIRST; this.waving = -1;
     const glow = new THREE.MeshBasicMaterial({ map: star(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true }), side = new THREE.PlaneGeometry(.3, .13); side.rotateY(Math.PI / 2); side.translate(0, 0, -.13);
     this.flash = new THREE.Group(); this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), glow), new THREE.Mesh(side, glow)); this.root.add(this.flash); this.flash.visible = false;
     this.dot = new THREE.Mesh(new THREE.CircleGeometry(.0013, 12), new THREE.MeshBasicMaterial({ color: 0xff2a1a, depthTest: false, transparent: true })); this.dot.renderOrder = 5; this.dot.visible = false; camera.add(this.dot);
     this.props = Object.fromEntries(['kit', 'frag', 'smoke'].map(k => { const p = model(k); p.visible = false; camera.add(p); return [k, p]; })); this.hands = 0;
     this.swayX = this.swayY = this.bob = this.run = this.low = this.air = this.strafe = this.tilt = this.show = this.dip = 0; this.inspect = -1; this.wasLow = 0; this.sp = { z: 0, x: 0, y: 0, r: 0 }; this.sv = { z: 0, x: 0, y: 0, r: 0 };
   }
+  // Sleeves and hands of the chosen character
+  wear(id) { const kit = kitOf(id); if (this.arms && this.kit === kit) return; const old = this.arms; this.kit = kit; this.arms = armsOf(id); this.arms.group.renderOrder = this.arms.model.renderOrder = FIRST; if (old) { this.arms.group.visible = old.group.visible; old.group.removeFromParent(); } this.camera.add(this.arms.group); }
+  // Waves with the left hand. Only a character with bare hands of its own does it.
+  greet() { if (!this.kit || this.waving >= 0 || this.busy || this.hands || !this.root.visible) return false; this.waving = 0; return true; }
   // now = true puts it straight in the hands (after a respawn)
   equip(id, picks, now) { const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
   take(g) { if (this.gun) this.root.remove(this.gun); this.gun = g; this.next = null; g.renderOrder = FIRST; this.root.add(g); this.flash.position.set(0, g.userData.bore, g.userData.muzzle - .02); }
@@ -44,7 +49,7 @@ export class ViewModel {
     this.bob = damp(this.bob, m.ground && m.slide <= 0 ? s.speed / 7.5 : 0, 9, dt); this.run = damp(this.run, m.sprint && !m.reload && !m.swap ? 1 : 0, 12, dt); this.low = damp(this.low, m.low > .4 ? 1 : 0, 10, dt);
     this.dip = damp(this.dip, clamp((m.low - this.wasLow) / Math.max(dt, .001) * .02, -.05, .05), 14, dt); this.wasLow = m.low; this.air = damp(this.air, m.ground ? 0 : clamp(m.vel.y, -7, 7), 9, dt); this.strafe = damp(this.strafe, s.side, 8, dt);
     const p = this.pose(m, g, w, now); this.tilt = damp(this.tilt, p.tilt, 16, dt); this.kick = damp(this.kick ?? 0, p.kick, 30, dt);
-    const busy = m.reload || m.heal > 0 || m.arm || m.swap || m.sprint || ads > .05 || now - m.lastShot < .3 || m.mantle || m.slide > 0; if (busy) this.inspect = -1; if (this.inspect >= 0 && (this.inspect += dt / 2.8) > 1) this.inspect = -1; this.show = damp(this.show, this.inspect >= 0 ? 1 : 0, 9, dt);
+    const busy = m.reload || m.heal > 0 || m.arm || m.swap || m.sprint || ads > .05 || now - m.lastShot < .3 || m.mantle || m.slide > 0; this.busy = !!busy; if (busy) this.inspect = this.waving = -1; if (this.waving >= 0 && (this.waving += dt) > 2.2) this.waving = -1; if (this.inspect >= 0 && (this.inspect += dt / 2.8) > 1) this.inspect = -1; this.show = damp(this.show, this.inspect >= 0 ? 1 : 0, 9, dt);
     const ph = m.stride * Math.PI, bx = Math.sin(ph) * (.015 + this.run * .022) * this.bob * (1 - ads * .92), by = -Math.abs(Math.cos(ph)) * (.013 + this.run * .014) * this.bob * (1 - ads * .92), breath = Math.sin(now * 1.6) * .0022 * (1 - ads * .8) * (1 - this.low * .5);
     const dn = this.next ? ease(1 - (m.swap - LIFT) / (SWAP - LIFT), 0, 1) : ease(m.swap / LIFT, 0, 1), up = m.mantle ? Math.sin(Math.PI * m.mantle.t) : 0, slide = m.slide > 0 ? 1 : 0; this.sl = damp(this.sl ?? 0, slide, 12, dt);
     const t = this.tilt, low = this.low * free * (1 - t), r = this.run * (1 - t), k = (s.block ?? 0) * free * (1 - t), q = this.show, turn = this.inspect >= 0 ? this.inspect : 0, a1 = q * ease(turn, 0, .3) * (1 - ease(turn, .42, .62)), a2 = q * ease(turn, .45, .66) * (1 - ease(turn, .86, 1)), hold = d.pistol ? .02 : 0;
@@ -58,6 +63,7 @@ export class ViewModel {
       this.root.position.x += h * .05; this.root.position.y -= h * (this.item === 'kit' ? .05 : .09); this.root.rotation.x -= h * .3; this.root.rotation.z -= h * .22; this.root.updateMatrix();
       const l = at.clone().applyMatrix4(this.root.matrix.clone().invert()); p.l = p.l.map((v, i) => v + (l.getComponent(i) - v) * h); p.lk = Math.max(p.lk ?? 0, h);
     }
+    this.wave = damp(this.wave ?? 0, this.waving >= 0 && this.waving < 1.95 ? 1 : 0, 11, dt); if (this.wave > .01) { this.wavePlace ??= new THREE.Vector3(); const a = Math.sin(this.waving * 9) * .3; p.wave = { k: this.wave, at: this.wavePlace.set(-.19 + a * .12, -.085, -.46), roll: a - .1 }; }
     for (const k in this.props) { const o = this.props[k]; o.visible = this.hands > .3 && k === this.item && (k === 'kit' || !!m.arm); if (o.visible) { o.position.copy(this.held); if (k !== 'kit') { o.position.x += .012; o.position.y += .05; o.position.z += .012; o.scale.setScalar(1.15); } o.rotation.set(k === 'kit' ? now * 6 : .2, .4, k === 'kit' ? 1.2 : -.25); } }
     const vis = !(w.optic && ads > .9); this.root.visible = this.arms.group.visible = vis;
     if (vis) { movePart(this.gun, p); this.arms.update(this.root, this.gun, p); }

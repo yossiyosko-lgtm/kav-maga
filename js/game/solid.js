@@ -2,75 +2,97 @@
 // pushes against the walls. Everything is kept in flat arrays: fast to search, and nothing for the browser to go through when it cleans its memory
 // (the octree of three.js held hundreds of thousands of small objects, and each cleaning stopped the game for a moment). Same rules as that octree: only front faces stop a ray.
 import * as THREE from 'three';
-const LEAF = 4, stack = new Int32Array(64), found = new Int32Array(512), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
-class Face { constructor(solid, i) { this.solid = solid; this.i = i; } getNormal(out) { const { n } = this.solid, k = this.i * 3; return out.set(n[k], n[k + 1], n[k + 2]); } }
+const LEAF = 4, stack = new Int32Array(64), found = new Int32Array(4096), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+// What a triangle is made of. TWO: a sheet that counts from both sides. SEE: one can see through it (glass, a fence, leaves). SOFT: leaves, nothing stops there but sight.
+export const TWO = 1, SEE = 2, SOFT = 4;
+class Face { constructor(solid, i, side) { this.solid = solid; this.i = i; this.side = side; } getNormal(out) { const { n } = this.solid, k = this.i * 3, s = this.side; return out.set(n[k] * s, n[k + 1] * s, n[k + 2] * s); } }
+
+// The order in which the search tree wants its triangles: halved along the longest side again and again. With the triangles kept in this order the tree itself needs no storage,
+// and building it is one quick pass, so a prepared map stores its triangles this way (mapbake.js). mid: middle of every triangle.
+export function arrange(mid, n) {
+  const order = new Int32Array(n); for (let i = 0; i < n; i++) order[i] = i;
+  const split = (from, to) => {
+    if (to - from <= LEAF) return; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+    for (let i = from; i < to; i++) { const k = order[i] * 3, x = mid[k], y = mid[k + 1], z = mid[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const a = x1 - x0 > y1 - y0 ? (x1 - x0 > z1 - z0 ? 0 : 2) : y1 - y0 > z1 - z0 ? 1 : 2, m = (from + to) >> 1, b = (a + 1) % 3, c = (a + 2) % 3, at = i => { const k = order[i] * 3; return mid[k + a] + mid[k + b] * .01 + mid[k + c] * .003; }; let lo = from, hi = to - 1; // many triangles share a middle: the other two sides keep neighbours together
+    while (lo < hi) { // everything below the middle to the left of it, without sorting the rest
+      const p = at((lo + hi) >> 1); let i = lo, j = hi; while (i <= j) { while (at(i) < p) i++; while (at(j) > p) j--; if (i <= j) { const t = order[i]; order[i++] = order[j]; order[j--] = t; } }
+      if (m <= j) hi = j; else if (m >= i) lo = i; else break;
+    }
+    split(from, m); split(m, to);
+  };
+  split(0, n); return order;
+}
 export class Solid {
-  constructor(root) {
-    const list = [], p = new THREE.Vector3(); root.updateWorldMatrix(true, true);
-    root.traverse(o => { if (!o.isMesh) return; const at = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : at.count; for (let i = 0; i + 2 < n; i += 3) for (let k = 0; k < 3; k++) { p.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); list.push(p.x, p.y, p.z); } });
-    const raw = Float64Array.from(list), n = raw.length / 9; list.length = 0;
-    const box = new Float64Array(n * 6), mid = new Float64Array(n * 3), order = Int32Array.from({ length: n }, (_, i) => i);
-    for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const x = raw[i * 9 + a], y = raw[i * 9 + 3 + a], z = raw[i * 9 + 6 + a], lo = Math.min(x, y, z), hi = Math.max(x, y, z); box[i * 6 + a] = lo - 1e-5; box[i * 6 + 3 + a] = hi + 1e-5; mid[i * 3 + a] = (lo + hi) / 2; }
-    const bounds = [], info = []; // per node: six numbers, and [first triangle, count] of a leaf or [right child, 0]; the left child is always the next node
-    const build = (from, to) => {
-      const id = info.length / 2; info.push(0, 0); const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], c = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
-      for (let i = from; i < to; i++) for (let a = 0, t = order[i]; a < 3; a++) { b[a] = Math.min(b[a], box[t * 6 + a]); b[a + 3] = Math.max(b[a + 3], box[t * 6 + 3 + a]); const m = mid[t * 3 + a]; c[a] = Math.min(c[a], m); c[a + 3] = Math.max(c[a + 3], m); }
-      bounds.push(...b); if (to - from <= LEAF) { info[id * 2] = from; info[id * 2 + 1] = to - from; return; }
-      const s = [c[3] - c[0], c[4] - c[1], c[5] - c[2]], a = s[0] > s[1] ? (s[0] > s[2] ? 0 : 2) : s[1] > s[2] ? 1 : 2; order.subarray(from, to).sort((p, q) => mid[p * 3 + a] - mid[q * 3 + a]); const m = (from + to) >> 1;
-      build(from, m); info[id * 2] = info.length / 2; build(m, to);
-    };
-    if (n) build(0, n); this.box = Float64Array.from(bounds); this.info = Int32Array.from(info); this.order = order;
-    const v = this.v = new Float64Array(n * 9), N = this.n = new Float64Array(n * 3); // per triangle: one corner and the two edges that leave it, and the direction it faces
-    order.forEach((t, i) => {
-      const j = i * 9, q = t * 9; for (let a = 0; a < 3; a++) { v[j + a] = raw[q + a]; v[j + 3 + a] = raw[q + 3 + a] - raw[q + a]; v[j + 6 + a] = raw[q + 6 + a] - raw[q + a]; }
+  // thin: bodies are stopped by the back of every wall too (maps made by others often have walls of a single sheet)
+  // verts: x, y, z. tris: three corners each, in the order of arrange(). flags: one number per triangle, or nothing.
+  constructor({ verts, tris, flags = new Uint8Array(tris.length / 3) }) {
+    const n = this.count = tris.length / 3, v = this.v = new Float32Array(n * 9), N = this.n = new Float32Array(n * 3); this.f = flags; // per triangle: one corner and the two edges that leave it, and the direction it faces
+    for (let i = 0, j = 0; i < n; i++, j += 9) {
+      const a = tris[i * 3] * 3, b = tris[i * 3 + 1] * 3, c = tris[i * 3 + 2] * 3; for (let k = 0; k < 3; k++) { v[j + k] = verts[a + k]; v[j + 3 + k] = verts[b + k] - verts[a + k]; v[j + 6 + k] = verts[c + k] - verts[a + k]; }
       const x = v[j + 4] * v[j + 8] - v[j + 5] * v[j + 7], y = v[j + 5] * v[j + 6] - v[j + 3] * v[j + 8], z = v[j + 3] * v[j + 7] - v[j + 4] * v[j + 6], l = Math.hypot(x, y, z) || 1; N[i * 3] = x / l; N[i * 3 + 1] = y / l; N[i * 3 + 2] = z / l;
-    });
+    }
+    const sizes = new Map(), nodes = n => { if (n <= LEAF) return 1; let c = sizes.get(n); if (!c) sizes.set(n, c = 1 + nodes(n >> 1) + nodes(n - (n >> 1))); return c; }, total = n ? nodes(n) : 0;
+    const box = this.box = new Float32Array(total * 6), info = this.info = new Int32Array(total * 2); let next = 0; // per node: six numbers, and [first triangle, count] of a leaf or [right child, 0]; the left child is always the next node
+    const build = (from, to) => {
+      const id = next++, k = id * 6; if (to - from > LEAF) { const m = (from + to) >> 1, l = id + 1; build(from, m); const r = info[id * 2] = next; build(m, to); for (let a = 0; a < 3; a++) { box[k + a] = Math.min(box[l * 6 + a], box[r * 6 + a]); box[k + 3 + a] = Math.max(box[l * 6 + 3 + a], box[r * 6 + 3 + a]); } return; }
+      info[id * 2] = from; info[id * 2 + 1] = to - from; for (let a = 0; a < 3; a++) { let lo = 1e9, hi = -1e9; for (let i = from; i < to; i++) for (let q = 0; q < 3; q++) { const c = verts[tris[i * 3 + q] * 3 + a]; if (c < lo) lo = c; if (c > hi) hi = c; } box[k + a] = lo - 1e-4; box[k + 3 + a] = hi + 1e-4; }
+    };
+    if (n) build(0, n);
   }
-  // Nearest triangle within `max` metres, or any one if that is enough. The answer is in this.t (distance); returns its number or -1.
-  hit(ox, oy, oz, dx, dy, dz, max, any) {
-    const { box, info, v } = this, ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1; this.t = max; if (!info.length) return -1; stack[sp++] = 0;
+  // All the meshes under an object, as they stand
+  static from(root) {
+    const verts = [], p = new THREE.Vector3(); root.updateWorldMatrix(true, true);
+    root.traverse(o => { if (!o.isMesh) return; const at = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : at.count; for (let i = 0; i + 2 < n; i += 3) for (let k = 0; k < 3; k++) { p.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); verts.push(p.x, p.y, p.z); } });
+    const n = verts.length / 9, mid = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const x = verts[i * 9 + a], y = verts[i * 9 + 3 + a], z = verts[i * 9 + 6 + a]; mid[i * 3 + a] = (Math.min(x, y, z) + Math.max(x, y, z)) / 2; }
+    const tris = new Uint32Array(n * 3); arrange(mid, n).forEach((t, i) => { tris[i * 3] = t * 3; tris[i * 3 + 1] = t * 3 + 1; tris[i * 3 + 2] = t * 3 + 2; }); return new Solid({ verts: Float32Array.from(verts), tris });
+  }
+  // Nearest triangle within `max` metres, or any one if that is enough. The answer is in this.t (distance); returns its number or -1. skip: kinds of triangles that do not count.
+  hit(ox, oy, oz, dx, dy, dz, max, any, skip = SOFT) {
+    const { box, info, v, f } = this, ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1; this.t = max; if (!info.length) return -1; stack[sp++] = 0;
     while (sp) {
       const id = stack[--sp], k = id * 6; let lo = 0, hi = this.t, p = (box[k] - ox) * ix, q = (box[k + 3] - ox) * ix; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
       p = (box[k + 1] - oy) * iy; q = (box[k + 4] - oy) * iy; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
       p = (box[k + 2] - oz) * iz; q = (box[k + 5] - oz) * iz; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q; if (lo > hi) continue;
       const n = info[id * 2 + 1]; if (!n) { stack[sp++] = info[id * 2]; stack[sp++] = id + 1; continue; }
       for (let i = info[id * 2], e = i + n; i < e; i++) {
-        const j = i * 9, ax = v[j + 3], ay = v[j + 4], az = v[j + 5], bx = v[j + 6], by = v[j + 7], bz = v[j + 8], px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det = ax * px + ay * py + az * pz; if (det < 1e-12) continue; // seen from behind, or edge on
-        const tx = ox - v[j], ty = oy - v[j + 1], tz = oz - v[j + 2], u = tx * px + ty * py + tz * pz; if (u < 0 || u > det) continue;
-        const qx = ty * az - tz * ay, qy = tz * ax - tx * az, qz = tx * ay - ty * ax, w = dx * qx + dy * qy + dz * qz; if (w < 0 || u + w > det) continue;
-        const t = (bx * qx + by * qy + bz * qz) / det; if (t < 0 || t >= this.t) continue; this.t = t; best = i; if (any) return best;
+        const j = i * 9, ax = v[j + 3], ay = v[j + 4], az = v[j + 5], bx = v[j + 6], by = v[j + 7], bz = v[j + 8], px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det0 = ax * px + ay * py + az * pz; let det = det0, s = 1; if (det0 < 1e-12) { if (det0 > -1e-12 || !(f[i] & TWO)) continue; /* seen from behind, or edge on */ det = -det0; s = -1; }
+        const tx = ox - v[j], ty = oy - v[j + 1], tz = oz - v[j + 2], u = (tx * px + ty * py + tz * pz) * s; if (u < 0 || u > det) continue;
+        const qx = ty * az - tz * ay, qy = tz * ax - tx * az, qz = tx * ay - ty * ax, w = (dx * qx + dy * qy + dz * qz) * s; if (w < 0 || u + w > det) continue;
+        const t = (bx * qx + by * qy + bz * qz) / det0; if (t < 0 || t >= this.t || f[i] & skip) continue; this.t = t; best = i; if (any) return best;
       }
     }
     return best;
   }
   ray(o, d, max) {
     const l = Math.hypot(d.x, d.y, d.z); if (!l) return null; const i = this.hit(o.x, o.y, o.z, d.x / l, d.y / l, d.z / l, max, false); if (i < 0) return null;
-    const t = this.t; return { distance: t, position: new THREE.Vector3(o.x + d.x / l * t, o.y + d.y / l * t, o.z + d.z / l * t), triangle: new Face(this, i) };
+    const t = this.t; return { distance: t, position: new THREE.Vector3(o.x + d.x / l * t, o.y + d.y / l * t, o.z + d.z / l * t), triangle: new Face(this, i, d.x * this.n[i * 3] + d.y * this.n[i * 3 + 1] + d.z * this.n[i * 3 + 2] > 0 ? -1 : 1) };
   }
-  // Nothing between two points
-  clear(a, b) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.hypot(x, y, z); return l < .05 || this.hit(a.x, a.y, a.z, x / l, y / l, z / l, l - .05, true) < 0; }
-  // Is a standing body (a capsule from three.js) inside the walls? Returns the way out: { normal, depth }, or false.
-  capsuleIntersect(cap) {
-    const { box, info, v, n } = this, { start: S, end: E, radius: R } = cap; if (!info.length) return false; let sx = S.x, sy = S.y, sz = S.z; const rx = E.x - sx, ry = E.y - sy, rz = E.z - sz, bb = rx * rx + ry * ry + rz * rz;
+  // Can one see from a to b? Leaves hide.
+  clear(a, b) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.hypot(x, y, z); return l < .05 || this.hit(a.x, a.y, a.z, x / l, y / l, z / l, l - .05, true, 0) < 0; }
+  // Is a standing body (a capsule from three.js) inside the walls? Returns the way out: { normal, depth }, or false. any: only whether it is.
+  capsuleIntersect(cap, any) {
+    const { box, info, v, n, f: F } = this, { start: S, end: E, radius: R } = cap; if (!info.length) return false; let sx = S.x, sy = S.y, sz = S.z; const rx = E.x - sx, ry = E.y - sy, rz = E.z - sz, bb = rx * rx + ry * ry + rz * rz;
     const x0 = Math.min(sx, E.x) - R, x1 = Math.max(sx, E.x) + R, y0 = Math.min(sy, E.y) - R, y1 = Math.max(sy, E.y) + R, z0 = Math.min(sz, E.z) - R, z1 = Math.max(sz, E.z) + R; let sp = 0, count = 0; stack[sp++] = 0;
     while (sp) {
       const id = stack[--sp], k = id * 6; if (box[k] > x1 || box[k + 3] < x0 || box[k + 1] > y1 || box[k + 4] < y0 || box[k + 2] > z1 || box[k + 5] < z0) continue;
-      const m = info[id * 2 + 1]; if (!m) { stack[sp++] = info[id * 2]; stack[sp++] = id + 1; continue; } for (let i = info[id * 2], e = i + m; i < e && count < found.length; i++) found[count++] = i;
+      const m = info[id * 2 + 1]; if (!m) { stack[sp++] = info[id * 2]; stack[sp++] = id + 1; continue; } for (let i = info[id * 2], e = i + m; i < e && count < found.length; i++) if (!(F[i] & SOFT)) found[count++] = i;
     }
     let hit = false;
     for (let f = 0; f < count; f++) {
-      const i = found[f], j = i * 9, nx = n[i * 3], ny = n[i * 3 + 1], nz = n[i * 3 + 2], ax = v[j], ay = v[j + 1], az = v[j + 2], ux = v[j + 3], uy = v[j + 4], uz = v[j + 5], wx = v[j + 6], wy = v[j + 7], wz = v[j + 8];
+      const i = found[f], j = i * 9; let nx = n[i * 3], ny = n[i * 3 + 1], nz = n[i * 3 + 2]; const ax = v[j], ay = v[j + 1], az = v[j + 2], ux = v[j + 3], uy = v[j + 4], uz = v[j + 5], wx = v[j + 6], wy = v[j + 7], wz = v[j + 8];
+      if ((F[i] & TWO || this.thin) && nx * (sx + rx * .5 - ax) + ny * (sy + ry * .5 - ay) + nz * (sz + rz * .5 - az) < 0) { nx = -nx; ny = -ny; nz = -nz; } // a sheet pushes to the side one stands on
       const d1 = nx * (sx - ax) + ny * (sy - ay) + nz * (sz - az) - R, d2 = d1 + nx * rx + ny * ry + nz * rz; if ((d1 > 0 && d2 > 0) || (d1 < -R && d2 < -R)) continue;
       // through the face itself
       const k = Math.abs(d1 / (Math.abs(d1) + Math.abs(d2))), px = sx + rx * k - ax, py = sy + ry * k - ay, pz = sz + rz * k - az, d00 = wx * wx + wy * wy + wz * wz, d01 = wx * ux + wy * uy + wz * uz, d02 = wx * px + wy * py + wz * pz, d11 = ux * ux + uy * uy + uz * uz, d12 = ux * px + uy * py + uz * pz, q = d00 * d11 - d01 * d01;
-      if (q !== 0) { const a = (d11 * d02 - d01 * d12) / q, b = (d00 * d12 - d01 * d02) / q; if (a >= 0 && b >= 0 && a + b <= 1) { const depth = Math.abs(Math.min(d1, d2)); hit = true; sx += nx * depth; sy += ny * depth; sz += nz * depth; continue; } }
+      if (q !== 0) { const a = (d11 * d02 - d01 * d12) / q, b = (d00 * d12 - d01 * d02) / q; if (a >= 0 && b >= 0 && a + b <= 1) { const depth = Math.abs(Math.min(d1, d2)); if (any) return true; hit = true; sx += nx * depth; sy += ny * depth; sz += nz * depth; continue; } }
       // or past one of its edges
       for (let e = 0; e < 3; e++) {
         const ox = e === 1 ? ax + ux : e === 2 ? ax + wx : ax, oy = e === 1 ? ay + uy : e === 2 ? ay + wy : ay, oz = e === 1 ? az + uz : e === 2 ? az + wz : az, ex = e === 0 ? ux : e === 1 ? wx - ux : -wx, ey = e === 0 ? uy : e === 1 ? wy - uy : -wy, ez = e === 0 ? uz : e === 1 ? wz - uz : -wz;
         const gx = ox - sx, gy = oy - sy, gz = oz - sz, a = rx * ex + ry * ey + rz * ez, c = ex * ex + ey * ey + ez * ez, d = ex * gx + ey * gy + ez * gz, r = rx * gx + ry * gy + rz * gz, div = bb * c - a * a; let t1, t2;
         if (Math.abs(div) < 1e-10) { const p1 = -d / c, p2 = (a - d) / c; if (Math.abs(p1 - .5) < Math.abs(p2 - .5)) { t1 = 0; t2 = p1; } else { t1 = 1; t2 = p2; } } else { t1 = (d * a + r * -c) / -div; t2 = (t1 * a - d) / c; }
         t1 = clamp1(t1); t2 = clamp1(t2); const mx = sx + rx * t1 - ox - ex * t2, my = sy + ry * t1 - oy - ey * t2, mz = sz + rz * t1 - oz - ez * t2, l = Math.sqrt(mx * mx + my * my + mz * mz);
-        if (l < R) { const depth = (R - l) / (l || 1); hit = true; sx += mx * depth; sy += my * depth; sz += mz * depth; break; }
+        if (l < R) { if (any) return true; const depth = (R - l) / (l || 1); hit = true; sx += mx * depth; sy += my * depth; sz += mz * depth; break; }
       }
     }
     if (!hit) return false; const normal = new THREE.Vector3(sx - S.x, sy - S.y, sz - S.z), depth = normal.length(); return { normal: normal.normalize(), depth };
