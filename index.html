@@ -2,24 +2,96 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="קו מגע">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#10191c">
+<meta name="format-detection" content="telephone=no">
 <meta name="description" content="משחק יריות קבוצתי בדפדפן. נכנסים, משחקים עם מי שמחובר, ובוטים משלימים את הקבוצות.">
 <title>קו מגע</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="assets/icons/192.png">
+<link rel="apple-touch-icon" href="assets/icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Karantina:wght@400;700&display=swap">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/hud.css">
+<link rel="stylesheet" href="css/touch.css">
 <script type="importmap">{"imports":{
 "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
 "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<!-- Everything js/main.js needs, asked for at once instead of one layer after another. Must stay below the import map. A missing line only costs time. -->
+<link rel="preload" as="fetch" crossorigin fetchpriority="low" href="assets/soldier.glb">
+<link rel="modulepreload" href="js/game/world.js">
+<link rel="modulepreload" href="js/game/soldier.js">
+<link rel="modulepreload" href="js/game/match.js">
+<link rel="modulepreload" href="js/ui/hud.js">
+<link rel="modulepreload" href="js/ui/arrange.js">
+<link rel="modulepreload" href="js/ui/screens.js">
+<link rel="modulepreload" href="js/core/bus.js">
+<link rel="modulepreload" href="js/core/settings.js">
+<link rel="modulepreload" href="js/core/audio.js">
+<link rel="modulepreload" href="js/core/announcer.js">
+<link rel="modulepreload" href="js/game/models.js">
+<link rel="modulepreload" href="js/core/weapons.js">
+<link rel="modulepreload" href="js/game/warm.js">
+<link rel="modulepreload" href="js/game/surface.js">
+<link rel="modulepreload" href="js/net/room.js">
+<link rel="modulepreload" href="js/game/maplib.js">
+<link rel="modulepreload" href="js/game/cast.js">
+<link rel="modulepreload" href="js/ui/touch.js">
+<link rel="modulepreload" href="js/ui/arrange.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/math/Capsule.js">
+<link rel="modulepreload" href="js/game/light.js">
+<link rel="modulepreload" href="js/game/range.js">
+<link rel="modulepreload" href="js/game/town.js">
+<link rel="modulepreload" href="js/game/solid.js">
+<link rel="modulepreload" href="js/game/mappack.js">
+<link rel="modulepreload" href="js/sim/clock.js">
+<link rel="modulepreload" href="js/sim/nav.js">
+<link rel="modulepreload" href="js/game/picture.js">
+<link rel="modulepreload" href="js/sim/support-hand.js">
+<link rel="modulepreload" href="js/sim/reach.js">
+<link rel="modulepreload" href="js/sim/lying.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/SkeletonUtils.js">
+<link rel="modulepreload" href="js/game/weaponanim.js">
+<link rel="modulepreload" href="js/core/roles.js">
+<link rel="modulepreload" href="js/core/rules.js">
+<link rel="modulepreload" href="js/core/attachments.js">
+<link rel="modulepreload" href="js/game/viewmodel.js">
+<link rel="modulepreload" href="js/game/drops.js">
+<link rel="modulepreload" href="js/game/gear.js">
+<link rel="modulepreload" href="js/game/effects.js">
+<link rel="modulepreload" href="js/sim/bots.js">
+<link rel="modulepreload" href="js/game/cover.js">
+<link rel="modulepreload" href="js/net/sync.js">
+<link rel="modulepreload" href="js/core/kit.js">
+<link rel="modulepreload" href="js/sim/simulation.js">
+<link rel="modulepreload" href="js/ui/dom.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js">
+<link rel="modulepreload" href="js/game/arsenal.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" href="js/net/relay.js">
+<link rel="modulepreload" href="js/game/bricks.js">
+<link rel="modulepreload" href="js/game/props.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/meshopt_decoder.module.js">
+<link rel="modulepreload" href="js/sim/flight.js">
+<link rel="modulepreload" href="js/sim/collision.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js">
 </head>
 <body data-screen="loading">
 <canvas id="view"></canvas>
 <div id="hud" hidden></div>
 <main id="ui"></main>
 <div id="loading" role="status"><p id="loading-text">טוען…</p><progress id="loading-bar" max="1" value="0" hidden></progress></div>
+<script>if (!HTMLScriptElement.supports?.("importmap")) document.getElementById("loading-text").textContent = "צריך לעדכן את הדפדפן. באייפון ובאייפד: iOS 16.4 ומעלה.";</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

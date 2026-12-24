@@ -1,7 +1,7 @@
 // Rendering, map loading, collision and the automatic minimap.
 import * as THREE from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
-import { settings } from '../core/settings.js';
+import { settings, hand } from '../core/settings.js';
 import { HAZE, U, Moving, bakeAir, bakeSun, makeSky } from './light.js';
 import { buildRange } from './range.js';
 import { buildTown, layTown } from './town.js';
@@ -10,7 +10,7 @@ import { Solid, SEE, SOFT } from './solid.js';
 import { openPack } from './mappack.js';
 import { source } from './maplib.js';
 import { seeded } from '../sim/clock.js';
-import { Nav } from '../sim/nav.js';
+import { Nav, restoreTownNav, restoreBuiltinNav } from '../sim/nav.js'; // the walking grids of the town and the range are packed by tools/pack-nav.mjs: run it again after moving anything there
 import { Soldier } from './soldier.js';
 import { Picture } from './picture.js';
 
@@ -44,7 +44,8 @@ export class World {
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
-    this.view.fit(innerWidth, innerHeight, devicePixelRatio); this.view.size(this.part(this.step)); U.uClear.value = Math.max(-.6, Math.log2(this.view.sheet.width / this.canvas.width) * .8); // fewer pixels would also choose coarser pictures for the walls: ask for the finer ones
+    this.shown = false; this.view.fit(innerWidth, innerHeight, devicePixelRatio, hand && settings.quality === 'low' ? 1.7e6 : undefined); /* the points of a phone's screen are too small to see: half of them look the same */ this.view.size(this.part(this.step)); U.uClear.value = Math.max(-.6, Math.log2(this.view.sheet.width / this.canvas.width) * .8); // fewer pixels would also choose coarser pictures for the walls: ask for the finer ones
+    Soldier.near = 7.5 * Math.min(1, this.view.sheet.height / 760); // the finest bodies are for people who are at least 110 pixels tall
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   }
   get step() { return STEPS[this.level]; }
@@ -92,8 +93,10 @@ export class World {
     this.scene.fog = new THREE.Fog(HAZE, 6, Math.min(800, r * 4.5 + 40)); this.camera.far = Math.min(1000, r * 5 + 100); this.camera.updateProjectionMatrix(); say('מחשב אור וצל', .97);
     if (pack) { const at = new THREE.Box3(new THREE.Vector3(pack.zone[0] - 15, Math.max(land.min.y, zone.y - 6), pack.zone[1] - 15), new THREE.Vector3(pack.zone[2] + 15, Math.min(land.max.y, zone.y + 14), pack.zone[3] + 15)), air = land.clone(); air.min.y = Math.max(land.min.y, zone.y - 10); bakeSun(this.renderer, root, land, S, r > 110 ? at : null); bakeAir(this.renderer, root, land, air, 380); }
     else { bakeSun(this.renderer, root, land, S); bakeAir(this.renderer, root, land, land, town ? 230 : 160); }
-    if (pack) { this.nav = pack.nav; this.nav.world = this; this.spots = pack.spots; this.spawns = pack.spawns; this.flags = pack.flags; } else if (town) { let at = 0; this.nav = await Nav.slowly(this, { shift: true, cell: .6 }, f => { if (performance.now() - at < 60) return; at = performance.now(); say('מחשב מסלולים לבוטים', .4 + f * .55); return new Promise(r => setTimeout(r)); }); this.findSpots(town.marks); }
-    else { this.nav = new Nav(this); this.findSpots({ a: [], b: [], flags: {} }); }
+    if (pack) { this.nav = pack.nav; this.nav.world = this; this.spots = pack.spots; this.spawns = pack.spawns; this.flags = pack.flags; } else if (town) { let at = 0; this.nav = await restoreTownNav(this) ?? await Nav.slowly(this, { shift: true, cell: .6 }, f => { if (performance.now() - at < 60) return; at = performance.now(); say('מחשב מסלולים לבוטים', .4 + f * .55); return new Promise(r => setTimeout(r)); }); this.findSpots(town.marks); }
+    else { this.nav = (def.builtin && await restoreBuiltinNav(this, 'range')) || new Nav(this); this.findSpots({ a: [], b: [], flags: {} }); }
+    // Both faces of the walls are ready before the fight. Otherwise the first change of step (tune) builds a program for the card in the middle of it. The first map is done by warm.js
+    if (old) { const { looks } = root.userData, both = new THREE.Group(), shape = looks ? looks.mesh.geometry : pack?.root.children[0]?.geometry; if (shape) for (const l of looks ? [looks] : pack.looks.values()) for (const m of [l.full, l.lite]) both.add(new THREE.Mesh(shape, m)); await this.renderer.compileAsync(both, this.camera, this.scene); }
     this.shootMinimap(); this.info = { tris: Math.round(pack?.json.tris ?? tris), size: size.toArray().map(n => +n.toFixed(1)), marked: from?.report?.marked ?? false, report: from?.report, keep: from?.keep };
     return this.info;
   }
@@ -152,7 +155,7 @@ export class World {
     const every = this.step[1], moving = every > 0 && settings.quality !== 'low' && this.people.length > 0; this.moving.on(moving); if (moving && this.beat++ % Math.max(every, this.thrift ? 2 : 1) === 0) { this.moving.aim(this.camera); this.renderer.shadowMap.needsUpdate = true; }
     this.map?.userData.looks?.aim?.(this.camera.position, settings.quality === 'high' ? 60 : this.step[2] ? 26 : 38);
     this.map?.userData.pack?.aim(this.camera.position, settings.quality === 'high' ? 90 : this.step[2] ? 34 : 46);
-    this.motes.material.uniforms.t.value = performance.now() / 1000; this.view.draw(this.scene, this.camera);
+    this.motes.material.uniforms.t.value = performance.now() / 1000; this.view.draw(this.scene, this.camera); this.shown = true;
   }
 }
 // Dust in the air around the camera, moved by the shader alone

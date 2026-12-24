@@ -71,10 +71,9 @@ for (const [name, [parent,x,y,z]] of Object.entries(bones)) {
     LEN['arm' + s] = [REST['uarm' + s].distanceTo(REST['larm' + s]), REST['larm' + s].distanceTo(REST['hand' + s])];
     LEN['leg' + s] = [REST['uleg' + s].distanceTo(REST['lleg' + s]), REST['lleg' + s].distanceTo(REST['foot' + s])];
     const h = REST['hand' + s], a = REST['fing1' + s].clone().sub(h).normalize(), t = REST['index1' + s].clone().sub(REST['fing1' + s]); t.addScaledVector(a, -t.dot(a)).normalize();
-    const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
+    const n = V().crossVectors(a, t); if (s === 'R') n.negate(); HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
   }
 
-if (joints) for (const h of Object.values(HAND)) h.n.negate();
 return class Pose {
   constructor(phase = 0, time = 0) {
     this.R = {}; this.P = {};

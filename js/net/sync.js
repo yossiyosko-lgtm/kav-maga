@@ -98,8 +98,9 @@ export function fromPlayer(M, id, m) {
     note(M, p, p.src, T, [clamp(x, min.x - 5, max.x + 5), clamp(y, min.y - 20, max.y + 30), clamp(z, min.z - 5, max.z + 5), wrap(yaw), clamp(pitch, -1.5, 1.5), clamp(low, 0, 1), b & (G | RUN | AIM | LOAD | SLIDE), slot ? 1 : 0, 0, 0, clamp(lean, -1, 1)]); p.helps = !!helps; p.frag = clamp(frag | 0, 0, 2);
     [[m0, r0], [m1, r1]].forEach(([a, r], i) => { const g = p.guns[i]; g.mag = clamp(a | 0, 0, g.w.mag + 1); g.reserve = clamp(r | 0, 0, g.w.reserve); }); return;
   }
-  if (m.t === 'load') p.load = m.load;
-  else if (m.t === 'heal') { if (canAct(p) && p.kits > 0 && p.hp < HEALTH && M.now - (p.healAt ?? -9) > HEAL * .8) { p.kits--; p.healAt = M.now; p.hp = HEALTH; } }
+  if (m.t === 'load') { p.load = m.load; return; }
+  if (m.life !== p.life) return; // done in a life that is over, and only arrived now: it must not count in the new one
+  if (m.t === 'heal') { if (canAct(p) && p.kits > 0 && p.hp < HEALTH && M.now - (p.healAt ?? -9) > HEAL * .8) { p.kits--; p.healAt = M.now; p.hp = HEALTH; } }
   else if (m.t === 'nade') { if (!canAct(p) || p.saving != null || M.phase !== 'live' || !Object.hasOwn(NADES, m.k) || !fine(m.at, 3) || !fine(m.v, 3)) return; const at = V(...m.at), v = V(...m.v).clampLength(0, 24); if (at.distanceTo(M.eye(p)) < 4) M.gear.toss(p, m.k, at, v); }
   else if (m.t === 'order') { if (p.alive && M.phase === 'live' && ['follow', 'go', 'free'].includes(m.k) && (m.k !== 'go' || fine(m.at, 3))) M.bots.command(p, m.k, m.k === 'go' ? V(...m.at) : null); }
   else if (m.t === 'deploy') p.eager = true; // back into the fight as soon as the rules allow
@@ -110,11 +111,11 @@ export function fromPlayer(M, id, m) {
   else if (m.t === 'fire' && canAct(p) && p.saving == null && M.phase === 'live') {
     const g = p.guns[m.s ? 1 : 0], w = g.w; p.heat = Math.max(0, (p.heat ?? 0) - (M.now - (p.heatAt ?? 0)) * w.rpm / 60); p.heatAt = M.now; if (p.heat > 7) return; p.heat++; // no faster than the weapon can fire
     p.slot = m.s ? 1 : 0; M.hold(p); p.shield = 0; if (!w.quiet) p.seenUntil = M.now + 1.5; M.bots.noise(p, w.noise); const points = triples(Array.isArray(m.p) ? m.p : []); showShot(M, p, points, w.quiet); M.net.fastAll(shotNews(p, points, w), p.id);
-    const e = M.eye(p); for (const h of (Array.isArray(m.h) ? m.h : []).slice(0, w.pellets)) { const q = M.players.find(o => o.n === h?.[0]), zone = ZONES[h?.[1]]; if (!q || !zone || !q.alive || q.team === p.team) continue; const at = q.cap.start.clone().add(V(0, q.down > 0 ? .1 : zone === 'head' ? 1.15 : .7, 0)), dir = at.clone().sub(e), d = dir.length(); if (q.body) M.fx.body(at, dir.normalize()); else dir.normalize(); M.hurt(q, M.damage(w, zone, d), p, zone, w.name, dir, at); }
+    const e = M.eye(p); for (const h of (Array.isArray(m.h) ? m.h : []).slice(0, w.pellets)) { const q = M.players.find(o => o.n === h?.[0]), zone = ZONES[h?.[1]]; if (!q || !zone || !q.alive || q.life !== h[2] || q.team === p.team) continue; const at = q.cap.start.clone().add(V(0, q.down > 0 ? .1 : zone === 'head' ? 1.15 : .7, 0)), dir = at.clone().sub(e), d = dir.length(); if (q.body) M.fx.body(at, dir.normalize()); else dir.normalize(); M.hurt(q, M.damage(w, zone, d), p, zone, w.name, dir, at); }
   }
 }
 // --- guest: my bullet hit someone on my screen ---
-export function claim(M, q, zone) { if (M.now < q.shield) { emit('hit', { blocked: true }); return; } emit('hit', { head: zone === 'head' }); play(zone === 'head' ? 'headshot' : 'hit'); q.body?.hit(V(), .2); M.claims?.push([q.n, ZONES.indexOf(zone)]); }
+export function claim(M, q, zone) { if (M.now < q.shield) { emit('hit', { blocked: true }); return; } emit('hit', { head: zone === 'head' }); play(zone === 'head' ? 'headshot' : 'hit'); q.body?.hit(V(), .2); M.claims?.push([q.n, ZONES.indexOf(zone), q.life]); }
 // --- guest: news from the host ---
 // The byte of the wounded. The exact moment comes as a message; should one get lost on a bad line, a second later the byte puts it right.
 function checkState(M, p, b) {
@@ -125,18 +126,21 @@ export function fromHost(M, m) {
   const who = n => M.players.find(p => p.n === n); if (m.bin) m = unpackAll(m.bin);
   if (m.p && m.T !== undefined) {
     if (m.T <= (M.newest ?? -1)) return; M.newest = m.T; M.time = m.t; M.countdown = m.c; M.scores = { a: +m.s[0], b: +m.s[1] }; if (m.ph === 'live' && M.phase === 'countdown') { M.phase = 'live'; emit('start'); }
-    for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.hp = a[9] / 127 * HEALTH; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; checkState(M, p, a[12]); } } else if (p.alive && a[7] & ALIVE) { note(M, p, M.src, m.T, a.slice(1)); checkState(M, p, a[12]); } }
+    for (const a of m.p) { if (!fine(a, 12)) continue; const p = who(a[0]); if (!p || m.T <= p.since) continue; if (p === M.me) { if (p.alive && a[7] & ALIVE) { p.toldAt = m.T; p.hp = a[9] / 127 * HEALTH; p.armor = a[10]; if (a[7] & SAFE) p.shield = M.now + .15; checkState(M, p, a[12]); } } else if (p.alive && a[7] & ALIVE) { note(M, p, M.src, m.T, a.slice(1)); checkState(M, p, a[12]); } }
     if (m.f.length && m.ph === 'live') M.openPoint(); m.f.forEach((f, i) => { const o = M.flags[i]; if (o) { o.owner = f[0]; o.progress = +f[1]; o.by = f[2]; o.contested = f[3]; } }); return;
   }
   if (m.x) { const p = who(m.x[0]); if (p) showShot(M, p, triples(m.x.slice(3)), !!m.x[1]); return; }
-  if (m.t === 'spawn') { const p = who(m.n); if (p && fine(m.at, 4)) M.place(p, V(m.at[0], m.at[1], m.at[2]), m.at[3], cleanGuns(m.g), m.life); }
+  // The two channels do not wait for each other: a state from before this event can still come after it, and would undo it. For this player only what is newer counts from now on.
+  // And the other way around: when a newer state came first, the health it told stays.
+  const since = (p, f) => { const T = Number.isFinite(m.T) ? Math.fround(m.T) : undefined /* the states carry their time as 32 bits */, { hp, armor } = p, late = T < p.toldAt; if (T !== undefined) p.since = T; f(); if (late) p.hp = hp, p.armor = armor; };
+  if (m.t === 'spawn') { const p = who(m.n); if (p && fine(m.at, 4)) since(p, () => M.place(p, V(m.at[0], m.at[1], m.at[2]), m.at[3], cleanGuns(m.g), m.life)); }
   else if (m.t === 'kill') { const p = who(m.v), by = who(m.b); if (!p?.alive) return; if (by === M.me) { emit('hit', { head: m.h, kill: true }); play('kill'); } M.kill(p, by ?? null, String(m.w).slice(0, 20), !!m.h, fine(m.d, 3) ? V(...m.d) : V(), fine(m.at, 3) ? V(...m.at) : null, +m.dm || 30); }
-  else if (m.t === 'down') { const p = who(m.n), left = clamp(+m.left || 10, .1, 10); if (!p?.alive) return; M.enterDown(p, who(m.b) ?? null, String(m.w).slice(0, 20), !!m.h); p.down = left; p.fallEnd = M.now + left; }
-  else if (m.t === 'up') { const p = who(m.n); if (p?.alive && p.down > 0) rise(M, p); }
+  else if (m.t === 'down') { const p = who(m.n), left = clamp(+m.left || 10, .1, 10); if (!p?.alive) return; since(p, () => M.enterDown(p, who(m.b) ?? null, String(m.w).slice(0, 20), !!m.h)); p.down = left; p.fallEnd = M.now + left; }
+  else if (m.t === 'up') { const p = who(m.n); if (!p?.alive) return; since(p, () => { if (p.down > 0) rise(M, p); }); }
   else if (m.t === 'save') { const p = who(m.n); if (p && p !== M.me) { p.saving = Number.isFinite(m.q) ? m.q : null; p.saveProgress = +m.k || 0; p.savedFrom = M.now - p.saveProgress * 2.5; } }
   else if (m.t === 'gift') { const p = who(m.n); if (p) M.event('ability', p); }
   else if (m.t === 'box') M.supplies = m.l.filter(a => fine(a, 5)).slice(0, 24).map(a => ({ team: a[0] ? 'b' : 'a', pos: V(a[1], a[2], a[3]), until: M.now + a[4], used: new Set() }));
-  else if (m.t === 'hurt') { M.me.hp = +m.hp; M.me.armor = +m.a; M.felt(who(m.b)); }
+  else if (m.t === 'hurt') { since(M.me, () => { M.me.hp = +m.hp; M.me.armor = +m.a; }); M.felt(who(m.b)); }
   else if (m.t === 'cap') { const f = M.flags.find(f => f.id === m.id); if (f) { f.owner = m.team; M.captured(f, m.team); } }
   else if (m.t === 'ammo') { let got = 0; m.add.forEach((n, i) => { const g = M.me.guns[i]; if (g) { const was = g.reserve; g.reserve = Math.min(g.w.reserve, was + (n | 0)); got += g.reserve - was; } }); if (m.kit) M.me.kits++; if (m.frag) M.me.frag = Math.max(1, M.me.frag); emit('ammo', { amount: got, kit: !!m.kit }); play('ammo', .8); }
   else if (m.t === 'drops') M.drops.show(m.l.filter(a => fine(a, 5)));
@@ -147,6 +151,6 @@ export function fromHost(M, m) {
   else if (m.t === 'squad') M.obeyed(m.k, m.men, fine(m.at, 3) ? V(...m.at) : null);
   else if (m.t === 'mark') { emit('hit', { kill: !!m.kill }); play('hit'); }
   else if (m.t === 'round') M.roundOver(m.w);
-  else if (m.t === 'fresh') { M.newest = Math.max(M.newest ?? -1, +m.T); M.round = +m.n || 1; M.fresh(); }
+  else if (m.t === 'fresh') { M.newest = Math.max(M.newest ?? -1, Math.fround(+m.T)); M.round = +m.n || 1; M.fresh(); }
   else if (m.t === 'end') M.finish(m.winner);
 }

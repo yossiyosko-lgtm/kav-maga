@@ -1,7 +1,8 @@
 import { emit } from './bus.js';
 const KEY = 'kav-maga-settings';
+export const hand = globalThis.matchMedia?.('(pointer:coarse)').matches && navigator.maxTouchPoints > 0; // a phone or a tablet
 const defaults = {
-  sens: 1, fov: 80, volume: 0.6, voice: 0.9, quality: 'mid', sharp: 'auto', hudScale: 1, shake: 1, raw: true, enemyColor: 'red',
+  sens: 1, fov: 80, volume: 0.6, voice: 0.9, quality: hand ? 'low' : 'mid', sharp: 'auto', hudScale: 1, shake: 1, raw: true, touch: 'auto', touchSens: 1, touchSize: 1, touchLayout: {}, autoFire: false, enemyColor: 'red',
   name: 'שחקן', character: 'soldier', primary: 'shaham', secondary: 'ziz',
   kit: {}, // role: weapon id, see kit.js
   builds: {}, // weapon id: { slot: option }, see attachments.js

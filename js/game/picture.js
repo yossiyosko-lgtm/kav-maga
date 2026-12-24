@@ -26,8 +26,8 @@ void main() {
 }` }));
   }
   // width and height of the window, and how many pixels its screen has for each unit
-  fit(width, height, ratio) {
-    const r = Math.min(ratio, Math.sqrt(MOST / (width * height))), W = Math.round(width * r), H = Math.round(height * r), c = this.renderer.domElement; if (c.width !== W || c.height !== H || this.renderer.getPixelRatio() !== 1) { this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); } this.area = W * H;
+  fit(width, height, ratio, most = MOST) {
+    const r = Math.min(ratio, Math.sqrt(most / (width * height))), W = Math.round(width * r), H = Math.round(height * r), c = this.renderer.domElement; if (c.width !== W || c.height !== H || this.renderer.getPixelRatio() !== 1) { this.renderer.setPixelRatio(1); this.renderer.setSize(W, H, false); } this.area = W * H;
   }
   // which part of the width and height is really worked out
   size(scale) {

@@ -59,7 +59,11 @@ export function lit(m, kind, o = {}) {
 // Smooth noise that repeats without a seam, 0..1
 function clouds(S, f, oct, seed) {
   const out = new Float32Array(S * S); let amp = 1, sum = 0, s = seed; const rnd = () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 1013904223 | 0) >>> 0) / 4294967296;
-  for (let o = 0; o < oct; o++, f *= 2, amp *= .5) { const g = Float32Array.from({ length: f * f }, rnd); sum += amp; for (let y = 0; y < S; y++) { const v = y / S * f, j = v | 0, b = (v - j) ** 2 * (3 - 2 * (v - j)), r0 = j % f * f, r1 = (j + 1) % f * f; for (let x = 0; x < S; x++) { const u = x / S * f, i = u | 0, a = (u - i) ** 2 * (3 - 2 * (u - i)), k = (i + 1) % f; out[y * S + x] += amp * ((g[r0 + i] * (1 - a) + g[r0 + k] * a) * (1 - b) + (g[r1 + i] * (1 - a) + g[r1 + k] * a) * b); } } }
+  for (let o = 0; o < oct; o++, f *= 2, amp *= .5) {
+    const wide = new Float64Array(f * S), g = new Float32Array(f); sum += amp; // every line of random numbers is stretched to the full width once, and each row of the picture mixes two such lines
+    for (let j = 0; j < f; j++) { for (let i = 0; i < f; i++) g[i] = rnd(); for (let x = 0; x < S; x++) { const u = x / S * f, i = u | 0, a = (u - i) ** 2 * (3 - 2 * (u - i)); wide[j * S + x] = g[i] * (1 - a) + g[(i + 1) % f] * a; } }
+    for (let y = 0; y < S; y++) { const v = y / S * f, j = v | 0, b = (v - j) ** 2 * (3 - 2 * (v - j)), c = 1 - b, p = j % f * S, q = (j + 1) % f * S, to = y * S; for (let x = 0; x < S; x++) out[to + x] += amp * (wide[p + x] * c + wide[q + x] * b); }
+  }
   for (let i = 0; i < out.length; i++) out[i] /= sum; return out;
 }
 export function grime() { const S = 256, a = clouds(S, 4, 5, 3), b = clouds(S, 8, 4, 9), c = clouds(S, 6, 5, 21), d = new Uint8Array(S * S * 4); for (let i = 0; i < S * S; i++) { d[i * 4] = a[i] * 255; d[i * 4 + 1] = b[i] * 255; d[i * 4 + 2] = Math.min(1, Math.max(0, (c[i] - .5) * 2 + .5)) * 255; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
@@ -68,10 +72,11 @@ export function grime() { const S = 256, a = clouds(S, 4, 5, 3), b = clouds(S, 8
 export function makeSky(sun) {
   const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), img = x.createImageData(W, H), n = clouds(W, 5, 7, 77), k = clouds(W, 9, 5, 5), d = sun.clone().normalize(), mix = (a, b, t) => a + (b - a) * t, sm = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
   const hz = [HAZE.r, HAZE.g, HAZE.b].map(v => new THREE.Color(v, v, v).convertLinearToSRGB().r * 255);
-  for (let j = 0; j < H; j++) { const el = (.5 - (j + .5) / H) * Math.PI, y = Math.sin(el), r = Math.cos(el); for (let i = 0; i < W; i++) {
-    const az = (i + .5) / W * Math.PI * 2, vx = -Math.cos(az) * r, vz = Math.sin(az) * r, s = Math.max(0, vx * d.x + y * d.y + vz * d.z), up = sm(0, .62, y); let R = mix(hz[0], 92, up), G = mix(hz[1], 128, up), B = mix(hz[2], 164, up);
+  const east = Float64Array.from({ length: W }, (_, i) => -Math.cos((i + .5) / W * Math.PI * 2)), north = Float64Array.from({ length: W }, (_, i) => Math.sin((i + .5) / W * Math.PI * 2));
+  for (let j = 0; j < H; j++) { const el = (.5 - (j + .5) / H) * Math.PI, y = Math.sin(el), r = Math.cos(el), up = sm(0, .62, y), R0 = mix(hz[0], 92, up), G0 = mix(hz[1], 128, up), B0 = mix(hz[2], 164, up); for (let i = 0; i < W; i++) {
+    const vx = east[i] * r, vz = north[i] * r, s = Math.max(0, vx * d.x + y * d.y + vz * d.z); let R = R0, G = G0, B = B0;
     if (y > .01) { const q = 210 / (y + .16), u = ((vx * q + 5e3) | 0) % W, v = ((vz * q + 5e3) | 0) % W, m = n[v * W + u], cl = sm(.47, .66, m) * sm(.02, .22, y), sh = sm(.4, .75, k[v * W + u]); R = mix(R, mix(233, 168, sh), cl * .85); G = mix(G, mix(230, 172, sh), cl * .85); B = mix(B, mix(224, 178, sh), cl * .85); }
-    const gl = s ** 6 * .28 + s ** 60 * .5 + (s > .9992 ? 1 : 0); R = mix(R, 255, Math.min(1, gl)); G = mix(G, 240, Math.min(1, gl)); B = mix(B, 212, Math.min(1, gl)); const o = (j * W + i) * 4; img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 255; } }
+    const gl = s ** 6 * .28 + (s > .6 ? s ** 60 * .5 : 0) + (s > .9992 ? 1 : 0); R = mix(R, 255, Math.min(1, gl)); G = mix(G, 240, Math.min(1, gl)); B = mix(B, 212, Math.min(1, gl)); const o = (j * W + i) * 4; img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 255; } }
   x.putImageData(img, 0, 0); let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, css = (t) => `rgb(${hz.map((v, i) => mix(v, [96, 102, 104][i], t) | 0)})`;
   for (const [t, h0, h1] of [[.16, 16, 44], [.34, 10, 34]]) { x.fillStyle = css(t); for (let i = -20; i < W;) { const w = 10 + rnd() * 34, h = h0 + rnd() * (h1 - h0) * (rnd() > .8 ? 1.35 : 1); x.fillRect(i, H / 2 - h, w, h + 60); if (rnd() > .5) x.fillRect(i + w * .3, H / 2 - h - 4, 5 + rnd() * 6, 5); if (rnd() > .75) x.fillRect(i + w * .6, H / 2 - h - 13, 1, 14); i += w + (rnd() > .65 ? rnd() * 14 : 0); } }
   const g = x.createLinearGradient(0, H / 2 - 40, 0, H / 2 + 6); g.addColorStop(0, `rgba(${hz.map(v => v | 0)},0)`); g.addColorStop(1, `rgba(${hz.map(v => v | 0)},.9)`); x.fillStyle = g; x.fillRect(0, H / 2 - 40, W, 46); x.fillStyle = css(0); x.fillRect(0, H / 2 + 6, W, H / 2);

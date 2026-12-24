@@ -24,7 +24,7 @@ export class Battle extends Simulation {
       const n=this.players.length+1, human=humans.find(h=>h.n===n);
       const id=human?.id ?? n, bot=!human, name=String(id), mine=true;
     const p = { n, id, name, remote: !bot && !mine, src: {}, buf: [], life: 0, down: 0, saving: null, saveProgress: 0, low: 0, slot: 0, pitch: 0, respawn: 0, guns: [], team, bot, kills: 0, deaths: 0, score: 0, vel: V(), hp: HEALTH, armor: 0, kits: 0, frag: 0, smoke: 0, heal: 0, yaw: 0, alive: false, cap: this.world.capsule(this.world.spawns[team][0]), seenUntil: 0, hurtAt: -9, shield: 0 };
-      p.load=human?.load ?? [[weapons ? this.pick(weapons) : bot ? squadWeapon(this.players,team) : 'shaham']];
+      p.load=human?.load ?? [[weapons ? this.pick(weapons) : bot ? squadWeapon(this.players,team,list => this.pick(list)) : 'shaham']];
       p.pose=new Pose(this.random(),this.random()*9);
       this.players.push(p);
     }

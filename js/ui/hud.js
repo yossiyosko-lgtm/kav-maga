@@ -6,6 +6,7 @@ import { settings } from '../core/settings.js';
 import { STREAKS as ALL, WEAPONS } from '../core/weapons.js';
 import { weaponThumbs } from '../game/models.js';
 import { assignRole } from '../core/roles.js';
+import { hands } from './touch.js';
 
 const root = document.getElementById('hud'), R = {}, KIT = [['kits', 'H', 'חבישה'], ['frag', 'G', 'רימון רסס'], ['smoke', 'T', 'רימון עשן']];
 // The four roles. The first weapon decides which one a player has (js/core/roles.js).
@@ -21,8 +22,10 @@ const ref = (k, cls, ...kids) => (R[k] = el('div', { className: cls }, ...kids))
 let last = null, subs = [], timers = new Set();
 const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
 
+export const near = { mate: null }; // a wounded friend whom this player can save right now
+let fingers = false; const say = (keys, touch) => fingers ? touch : keys; // on a phone nobody has a letter to press
 export function mount() {
-  unmount(); root.hidden = false; shown = null;
+  unmount(); root.hidden = false; shown = null; fingers = hands();
   R.map = el('canvas', { width: 220, height: 220, className: 'minimap' });
   R.flags = {};
   root.append(
@@ -30,7 +33,7 @@ export function mount() {
     el('div', { className: 'cross' }, ...['t', 'b', 'l', 'r'].map(k => ref('c' + k, 'c-' + k))), ref('mark', 'mark', el('i'), el('i'), el('i'), el('i')),
     el('div', { className: 'tl' }, R.map, ref('feed', 'feed')),
     el('div', { className: 'top' }, ref('sa', 'score ally'), el('div', { className: 'mid' }, ref('time', 'time'), ref('mode', 'mode'), ref('ping', 'ping'), ref('flagrow', 'flagrow'), ref('left', 'left')), ref('sb', 'score foe')),
-    ref('fallen', 'wound', el('strong', {}, 'נפצעת'), el('b'), el('div', {}, el('i')), el('p'), el('small', {}, 'WASD: זחילה. רווח לחוץ: ויתור'), ref('next', 'next')), ref('hint', 'hint'), ref('doing', 'doing', el('span'), el('div', {}, el('i'))), ref('points', 'points'), ref('banner', 'banner'),
+    ref('fallen', 'wound', el('strong', {}, 'נפצעת'), el('b'), el('div', {}, el('i')), el('p'), el('small', {}, say('WASD: זחילה. רווח לחוץ: ויתור', 'אפשר לזחול למחסה. לוויתור: להחזיק')), ref('next', 'next')), ref('hint', 'hint'), ref('doing', 'doing', el('span'), el('div', {}, el('i'))), ref('points', 'points'), ref('banner', 'banner'),
     el('div', { className: 'vitals' }, ref('squad', 'squad'), el('div', { className: 'kit' }, ...KIT.map(([k, key, name]) => ref('k_' + k, 'item', el('b', {}, key), el('span', {}, name), el('em'))), ref('gift', 'item gift', el('b', {}, 'B'), el('span'), el('em'))),
       el('div', { className: 'body' }, ref('hpn', 'hpn'), el('div', { className: 'bars' }, ref('armor', 'bar armor', el('i')), ref('hp', 'bar hp', el('i'))))),
     el('div', { className: 'arms' }, el('div', { className: 'streaks' }, ...STREAKS.map(s => ref('st_' + s.id, 'streak', el('b', {}, s.key), el('span', {}, s.name), el('em')))),
@@ -44,7 +47,7 @@ export function mount() {
     on('points', e => { const n = el('div', {}, el('b', {}, '+' + e.amount), ' ' + e.text); R.points.prepend(n); later(() => n.remove(), 1500); }),
     on('ammo', e => { const n = el('div', { className: 'ammo-in' }, el('b', {}, '+' + e.amount), e.amount ? ' כדורים' : ''); if (e.kit) n.append(el('b', {}, e.amount ? '  +1' : '+1'), ' תחבושת'); if (!e.amount) n.firstChild.remove(); if (!n.textContent) n.append('רימון רסס'); R.points.prepend(n); later(() => n.remove(), 1700); }),
     on('down', down), on('ability', p => { const o = ROLE[p.role]; if (last && o && p.team === last.me.team) toast(p.id === mine()?.id ? o.gift : `${p.name}: ${o.gift}`); }),
-    on('damage', damage), on('streak', e => banner(`${e.name} מוכן`, `לחצו ${e.key} להפעלה`)),
+    on('damage', damage), on('streak', e => banner(`${e.name} מוכן`, say(`לחצו ${e.key} להפעלה`, 'הכפתור הצהוב בצד ימין'))),
     on('start', () => banner(last?.round ? `סבב ${last.round.n}` : last?.modeName ?? '', last?.round ? 'מי שנופל מחכה לסבב הבא' : last?.mode === 'dom' ? 'כבשו והחזיקו בנקודות' : 'חסלו את היריב')),
     on('round', e => { if (!last) return; const us = e.winner === last.me.team; banner(!e.winner ? 'הסבב בתיקו' : us ? 'הסבב שלנו' : 'הסבב שלהם', '', !e.winner ? '' : us ? 'ally' : 'foe'); }), on('fresh', () => { R.banner._n = 0; }), on('point', () => last && banner('הנקודה נפתחה', 'מי שכובש אותה לוקח את הסבב')),
     on('squad', e => { const n = e.n, men = n === 1 ? 'לוחם אחד' : `${n} לוחמים`; toast(e.kind === 'free' ? 'הלוחמים משוחררים' : !n ? 'אין לוחם פנוי בקרבת מקום' : e.kind === 'follow' ? `${men} באים אחריך` : `${men} בדרך לנקודה`); }),
@@ -83,8 +86,8 @@ function rest(s, world, m, w, foe, showBoard) {
   if (s.round) { const k = `${s.round.left[m.team]}/${s.round.left[foe]}`; if (R.left._v !== k) { R.left._v = k; const pips = (t, cls) => el('span', { className: cls }, ...s.players.filter(p => p.team === t).sort((a, b) => b.alive - a.alive).map(p => el('i', { className: p.alive ? '' : 'out' }))); R.left.replaceChildren(pips(m.team, 'ally'), pips(foe, 'foe')); } }
   put(R.ping, s.ping ? `השהיה ${s.ping}` : ''); R.ping.classList.toggle('bad', s.ping > 220);
   const hurt = m.alive && m.down > 0, own = s.players.find(p => p.me); R.fallen.hidden = !hurt; root.classList.toggle('wounded', hurt); if (hurt) wound(s, own, m);
-  const mate = m.alive && !hurt && m.role === 'medic' && m.saving == null ? s.players.find(p => p.team === m.team && p.down > 0 && p.pos.distanceTo(m.pos) < REACH) : null;
-  put(R.hint, hurt ? '' : mate ? `F לחוץ: להציל את ${mate.name}` : m.arm ? 'משחררים וזורקים. עכבר ימני: ביטול' : m.alive && !m.heal && m.kits && m.hp < m.hpMax * .5 ? 'H: חבישה' : !m.alive || !m.hint || m.ads > .2 ? '' : m.hint === 'cover' ? 'עכבר ימני ליד פינה: הצצה. V: לעזוב את הקיר' : 'V: היצמדות לקיר');
+  const mate = m.alive && !hurt && m.role === 'medic' && m.saving == null ? s.players.find(p => p.team === m.team && p.down > 0 && p.pos.distanceTo(m.pos) < REACH) : null; near.mate = mate;
+  put(R.hint, hurt ? '' : mate ? say(`F לחוץ: להציל את ${mate.name}`, `החזיקו ״להציל״: ${mate.name}`) : m.arm ? say('משחררים וזורקים. עכבר ימני: ביטול', 'משחררים וזורקים. כפתור הכוונת: ביטול') : m.alive && !m.heal && m.kits && m.hp < m.hpMax * .5 ? say('H: חבישה', 'צריך לחבוש') : !m.alive || !m.hint || m.ads > .2 ? '' : m.hint === 'cover' ? say('עכבר ימני ליד פינה: הצצה. V: לעזוב את הקיר', 'כיוון ליד פינה: הצצה') : say('V: היצמדות לקיר', ''));
   R.time.classList.toggle('low', s.timeLeft < 30);
   put(R.hpn, String(Math.ceil(m.hp))); sty(R.hp.firstChild, 'width', pct(m.hp / m.hpMax)); sty(R.hp, '--n', String(m.parts)); sty(R.armor.firstChild, 'width', pct(m.armor / 100)); sty(R.armor, 'visibility', m.armor > 0 ? '' : 'hidden');
   R.hp.classList.toggle('low', m.hp < m.hpMax * .34); sty(R.hurt, '--low', String(hurt ? .85 : m.alive ? Math.round(Math.max(0, 1 - m.hp / (m.hpMax * .4)) * 50) / 50 : 0));
@@ -113,7 +116,7 @@ function quick(s, world, w, m) {
 function wound(s, own, m) {
   const helper = s.players.find(p => p.saving === own.n && p.alive), bar = R.fallen.children[2].firstChild; R.fallen.classList.toggle('helped', !!helper); put(R.fallen.children[1], String(Math.ceil(m.down))); sty(bar, 'width', pct(helper ? helper.saveProgress : m.down / DOWN));
   let near = null, far = 1e9; if (!helper) for (const p of s.players) if (p.team === m.team && !p.me && p.alive && !(p.down > 0) && p.role === 'medic') { const d = p.pos.distanceTo(m.pos); if (d < far) { far = d; near = p; } }
-  if (!R.next.firstChild) R.next.append('בחיים הבאים:', ...m.choices.map((id, i) => el('span', {}, el('b', {}, i + 1), WEAPONS[id].name))); m.choices.forEach((id, i) => R.next.children[i].classList.toggle('on', id === m.choice)); // whoever lay there long returns at once, so the weapon is chosen here
+  if (!R.next.firstChild) R.next.append('בחיים הבאים:', ...m.choices.map((id, i) => el('span', { onclick: () => emit('choose', { id }) }, el('b', {}, i + 1), WEAPONS[id].name))); m.choices.forEach((id, i) => R.next.children[i].classList.toggle('on', id === m.choice)); // whoever lay there long returns at once, so the weapon is chosen here
   put(R.fallen.children[3], helper ? `${helper.name} מציל אותך` : near ? `${near.name}, חובש, ${Math.round(far)} מ׳ ממך` : 'אין חובש פנוי בקבוצה');
 }
 // Wounded friends: a sign above them. A medic sees it also at the edge of the screen and with the distance.
@@ -135,8 +138,8 @@ function picker(m, round) {
   }
   put(R.fell, m.killer ? `${m.killer} חיסל אותך עם ${m.killedWith}` : m.killedWith ? 'נפלת מהרימון שלך' : m.killedWith === '' ? 'נפלת מהמפה' : 'הצטרפת באמצע סבב');
   for (const id of m.choices) R.cards[id].classList.toggle('on', id === m.choice);
-  if (round) return put(R.back, round.over ? 'הסבב הבא מתחיל מיד' : 'חוזרים בסבב הבא.' + (m.watching ? ` עוקבים אחרי ${m.watching}. רווח: שחקן אחר` : ''));
-  put(R.back, `חזרה לקרב בעוד ${Math.max(1, Math.ceil(m.respawnIn))}` + (m.canDeploy ? '. רווח: חזרה עכשיו' : ''));
+  if (round) return put(R.back, round.over ? 'הסבב הבא מתחיל מיד' : 'חוזרים בסבב הבא.' + (m.watching ? ` עוקבים אחרי ${m.watching}. ` + say('רווח: שחקן אחר', 'נגיעה במסך: שחקן אחר') : ''));
+  put(R.back, `חזרה לקרב בעוד ${Math.max(1, Math.ceil(m.respawnIn))}` + (m.canDeploy ? say('. רווח: חזרה עכשיו', '') : ''));
 }
 // Names above real players only, small and without a background. They fade near the crosshair so they never cover a target.
 const seen = new Set();

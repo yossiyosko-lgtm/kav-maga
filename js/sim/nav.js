@@ -21,6 +21,9 @@ export class Nav {
     const cap = new Capsule(V(), V(), .33), xs = [], ys = [], zs = [], cx = [], cz = [], floors = shift ? 8 : 5;
     // The lowest 35 cm are ignored: bots can step over that.
     const fits = (x, y, z) => { cap.start.set(x, y + .7, z); cap.end.set(x, y + 1.42, z); return !world.octree.capsuleIntersect(cap, true); };
+    // Halfway between two cells: the way there, the way back and the crossing diagonals ask about the same spot, so its last answer is kept.
+    const wide = this.nx * 2 + 1, spots = wide * (this.nz * 2 + 1), at = new Float64Array(spots * 3).fill(NaN), open = new Uint8Array(spots);
+    const half = (c, x, y, z) => { const i = c * 3; if (Math.abs(at[i] - x) + Math.abs(at[i + 1] - y) + Math.abs(at[i + 2] - z) < 1e-6) return open[c] === 1; at[i] = x; at[i + 1] = y; at[i + 2] = z; const ok = fits(x, y, z); open[c] = ok ? 1 : 0; return ok; };
     const n = V(), o = V();
     const AROUND = [[.28, 0], [-.28, 0], [0, .28], [0, -.28], [.28, .28], [-.28, .28], [.28, -.28], [-.28, -.28]];
     for (let j = 0; j < this.nz; j++) { yield j / this.nz * .4; for (let i = 0; i < this.nx; i++) {
@@ -43,7 +46,7 @@ export class Nav {
           // Drops: only where the whole fall is clear.
           if (!ramp) { if (dy < 0 && dy > -3.2 && fits(mx, ys[a], mz)) { const f = world.ray(o.set(xs[b], ys[a] + .5, zs[b]), DOWN, 5); let free = f && Math.abs(f.position.y - ys[b]) < .1; for (let y = ys[b] + .5; y < ys[a] + .3 && free; y += .5) free = fits(xs[b], y, zs[b]); if (free) drops.push(a, k, b); } continue; }
         }
-        let ok = true; for (let q = 1, m = Math.max(2, Math.ceil(run / .45)); q < m && ok; q++) { const t = q / m; ok = fits(xs[a] + (xs[b] - xs[a]) * t, ys[a] + dy * t, zs[a] + (zs[b] - zs[a]) * t); }
+        let ok = true; for (let q = 1, m = Math.max(2, Math.ceil(run / .45)); q < m && ok; q++) { const t = q / m, x = xs[a] + (xs[b] - xs[a]) * t, y = ys[a] + dy * t, z = zs[a] + (zs[b] - zs[a]) * t; ok = m === 2 ? half((cz[a] + cz[b] + 1) * wide + cx[a] + cx[b] + 1, x, y, z) : fits(x, y, z); }
         if (ok) { this.link[a * 8 + k] = b; break; }
       }
     } }
@@ -134,4 +137,53 @@ export class Nav {
   open(a, dx, dz, dist) { let u = a; for (let t = this.s; t <= dist + .01; t += this.s) { const i = Math.floor((this.x[a] + dx * t - this.x0) / this.s), j = Math.floor((this.z[a] + dz * t - this.z0) / this.s), di = i - this.cx[u], dj = j - this.cz[u]; if (!di && !dj) continue; let k = 0; while (k < 8 && (DX[k] !== di || DZ[k] !== dj)) k++; if (k === 8) return false; const v = this.link[u * 8 + k]; if (v < 0 || this.y[u] - this.y[v] > .6) return false; u = v; } return true; }
   // Nearest nodes first, by steps. visit(node) returns true to stop.
   spread(a, max, visit) { const st = ++this.stamp, q = [a]; this.mark[a] = st; for (let i = 0; i < q.length && i < max; i++) { if (visit(q[i])) return q[i]; for (let k = 0; k < 8; k++) { const v = this.link[q[i] * 8 + k]; if (v >= 0 && this.mark[v] !== st) { this.mark[v] = st; q.push(v); } } } return -1; }
+}
+
+// Bump this version when the navigation build rules change.
+export function navStamp(world) {
+  const {v,f,count,thin}=world.octree;
+  const sums=Array(10).fill(0);
+  // Order independent: browsers can order nearly equal triangles differently.
+  for(let i=0;i<count;i++){
+    sums[9]+=f[i];
+    for(let j=0;j<9;j++) sums[j]+=Math.round(v[i*9+j]*100);
+  }
+  return {version:1,count,thin:!!thin,sums};
+}
+
+// A stale or missing asset is a cache miss. The caller keeps Nav.slowly as fallback.
+export function restoreTownNav(world,source) { return restoreBuiltinNav(world,'town',source); }
+
+export async function restoreBuiltinNav(world, map, source) {
+  if(map!=='town' && map!=='range') return null;
+  source ??= new URL('../../assets/nav/'+map+'.bin',import.meta.url);
+  if(typeof DecompressionStream==='undefined') return null;
+  try {
+    const response=source instanceof Response ? source : await fetch(source,{signal:AbortSignal.timeout(4000)});
+    if(!response.ok || !response.body) return null;
+    const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
+    const {stamp,about:a,data:encoded}=await new Response(stream).json();
+    const current=navStamp(world), {min,max}=world.bounds;
+    if(stamp.version!==current.version || stamp.count!==current.count || stamp.thin!==current.thin ||
+      current.sums.some((s,i)=>!Number.isSafeInteger(stamp.sums[i]) || Math.abs(s-stamp.sums[i])>(i===9?0:4))) return null;
+    if(a.s!==.6 || a.shift!==(map==='town') || a.x0!==min.x || a.z0!==min.z ||
+      a.nx!==Math.ceil((max.x-min.x)/a.s) || a.nz!==Math.ceil((max.z-min.z)/a.s) ||
+      !Number.isSafeInteger(a.n) || a.n<1 || a.n>16*a.nx*a.nz) return null;
+    const data={};
+    for(const [key,Type] of Object.entries({many:Uint8Array,y:Float32Array,dx:Int8Array,dz:Int8Array,level:Uint8Array,main:Uint8Array,edge:Uint8Array})){
+      const raw=atob(encoded[key]);
+      const length=key==='many'?a.nx*a.nz:key==='level'?8*a.n:a.n;
+      if(raw.length!==length*Type.BYTES_PER_ELEMENT) return null;
+      const bytes=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+      data[key]=new Type(bytes.buffer);
+    }
+    if(data.many.reduce((s,x)=>s+x,0)!==a.n || !data.y.every(Number.isFinite)) return null;
+    const nav=new Nav(world,{about:a,data});
+    for(let i=0;i<nav.n;i++) for(let k=0;k<8;k++){
+      const j=nav.link[i*8+k];
+      if(data.level[i*8+k]!==255 && (j<0 || j>=nav.n || nav.cx[j]!==nav.cx[i]+DX[k] || nav.cz[j]!==nav.cz[i]+DZ[k])) return null;
+    }
+    return nav;
+  } catch { return null; }
 }

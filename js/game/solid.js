@@ -2,7 +2,7 @@
 // pushes against the walls. Everything is kept in flat arrays: fast to search, and nothing for the browser to go through when it cleans its memory
 // (the octree of three.js held hundreds of thousands of small objects, and each cleaning stopped the game for a moment). Same rules as that octree: only front faces stop a ray.
 import * as THREE from 'three';
-const LEAF = 4, stack = new Int32Array(64), found = new Int32Array(4096), line = new Float64Array(7), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+const LEAF = 4, stack = new Int32Array(64), enter = new Float64Array(64), found = new Int32Array(4096), line = new Float64Array(7), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 // What a triangle is made of. TWO: a sheet that counts from both sides. SEE: one can see through it (glass, a fence, leaves). SOFT: leaves, nothing stops there but sight.
 // BODY: only bodies are stopped (railings, wire fences): one sees and shoots through it.
 export const TWO = 1, SEE = 2, SOFT = 4, BODY = 8;
@@ -39,7 +39,7 @@ export class Solid {
       const id = next++, k = id * 6; if (to - from > LEAF) { const m = (from + to) >> 1, l = id + 1; build(from, m); const r = info[id * 2] = next; build(m, to); for (let a = 0; a < 3; a++) { box[k + a] = Math.min(box[l * 6 + a], box[r * 6 + a]); box[k + 3 + a] = Math.max(box[l * 6 + 3 + a], box[r * 6 + 3 + a]); } return; }
       info[id * 2] = from; info[id * 2 + 1] = to - from; for (let a = 0; a < 3; a++) { let lo = 1e9, hi = -1e9; for (let i = from; i < to; i++) for (let q = 0; q < 3; q++) { const c = verts[tris[i * 3 + q] * 3 + a]; if (c < lo) lo = c; if (c > hi) hi = c; } box[k + a] = lo - 1e-4; box[k + 3 + a] = hi + 1e-4; }
     };
-    if (n) build(0, n);
+    if (n) build(0, n); this.wall = 0;
   }
   // All the meshes under an object, as they stand
   static from(root) {
@@ -54,21 +54,26 @@ export class Solid {
   }
   // `line` holds the ray: start, direction, length. (Numbers handed to a function one by one each leave a small object behind for the browser to clean, and this runs dozens of times per frame.)
   // Nearest triangle within that length, or any one if that is enough. The answer is in this.t (distance); returns its number or -1. skip: kinds of triangles that do not count.
+  // The nearer half is searched first, so that most of what lies behind it never has to be opened. Of two triangles at the same distance the one with the lower number counts, whatever the order.
   hit(any, skip) {
-    const { box, info, v, f } = this, ox = line[0], oy = line[1], oz = line[2], dx = line[3], dy = line[4], dz = line[5], ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1; this.t = line[6]; if (!info.length) return -1; stack[sp++] = 0;
-    while (sp) {
-      const id = stack[--sp], k = id * 6; let lo = 0, hi = this.t, p = (box[k] - ox) * ix, q = (box[k + 3] - ox) * ix; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
-      p = (box[k + 1] - oy) * iy; q = (box[k + 4] - oy) * iy; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
-      p = (box[k + 2] - oz) * iz; q = (box[k + 5] - oz) * iz; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q; if (lo > hi) continue;
-      const n = info[id * 2 + 1]; if (!n) { stack[sp++] = info[id * 2]; stack[sp++] = id + 1; continue; }
-      for (let i = info[id * 2], e = i + n; i < e; i++) {
+    const { box, info, v, f } = this, ox = line[0], oy = line[1], oz = line[2], dx = line[3], dy = line[4], dz = line[5], ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1, id = 0, near = this.t = line[6]; if (!info.length) return -1;
+    if (any) id = this.wall; // a view is most often blocked by the same wall as the last one: ask there first
+    for (let first = any; ; first = false) {
+      const n = info[id * 2 + 1];
+      if (n) for (let i = info[id * 2], e = i + n; i < e; i++) {
         const j = i * 9, ax = v[j + 3], ay = v[j + 4], az = v[j + 5], bx = v[j + 6], by = v[j + 7], bz = v[j + 8], px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det0 = ax * px + ay * py + az * pz; let det = det0, s = 1; if (det0 < 1e-12) { if (det0 > -1e-12 || !(f[i] & TWO)) continue; /* seen from behind, or edge on */ det = -det0; s = -1; }
         const tx = ox - v[j], ty = oy - v[j + 1], tz = oz - v[j + 2], u = (tx * px + ty * py + tz * pz) * s; if (u < 0 || u > det) continue;
         const qx = ty * az - tz * ay, qy = tz * ax - tx * az, qz = tx * ay - ty * ax, w = (dx * qx + dy * qy + dz * qz) * s; if (w < 0 || u + w > det) continue;
-        const t = (bx * qx + by * qy + bz * qz) / det0; if (t < 0 || t >= this.t || f[i] & skip) continue; this.t = t; best = i; if (any) return best;
+        const t = (bx * qx + by * qy + bz * qz) / det0; if (t < 0 || t > near || t === near && i > best || f[i] & skip) continue; this.t = near = t; best = i; if (any) { this.wall = id; return best; }
+      } else if (!first) {
+        const l = id + 1, r = info[id * 2]; let k = l * 6, a = 0, hi = near, p = (box[k] - ox) * ix, q = (box[k + 3] - ox) * ix; if (p > q) { const s = p; p = q; q = s; } if (p > a) a = p; if (q < hi) hi = q;
+        p = (box[k + 1] - oy) * iy; q = (box[k + 4] - oy) * iy; if (p > q) { const s = p; p = q; q = s; } if (p > a) a = p; if (q < hi) hi = q; p = (box[k + 2] - oz) * iz; q = (box[k + 5] - oz) * iz; if (p > q) { const s = p; p = q; q = s; } if (p > a) a = p; if (q < hi) hi = q; const left = a <= hi;
+        k = r * 6; let b = 0; hi = near; p = (box[k] - ox) * ix; q = (box[k + 3] - ox) * ix; if (p > q) { const s = p; p = q; q = s; } if (p > b) b = p; if (q < hi) hi = q;
+        p = (box[k + 1] - oy) * iy; q = (box[k + 4] - oy) * iy; if (p > q) { const s = p; p = q; q = s; } if (p > b) b = p; if (q < hi) hi = q; p = (box[k + 2] - oz) * iz; q = (box[k + 5] - oz) * iz; if (p > q) { const s = p; p = q; q = s; } if (p > b) b = p; if (q < hi) hi = q;
+        if (b <= hi) { if (!left) { id = r; continue; } if (b < a) { stack[sp] = l; enter[sp++] = a; id = r; } else { stack[sp] = r; enter[sp++] = b; id = l; } continue; } if (left) { id = l; continue; }
       }
+      if (first) { id = 0; continue; } do { if (!sp) return best; id = stack[--sp]; } while (enter[sp] > near);
     }
-    return best;
   }
   ray(o, d, max) {
     const l = Math.hypot(d.x, d.y, d.z); if (!l) return null; line[0] = o.x; line[1] = o.y; line[2] = o.z; line[3] = d.x / l; line[4] = d.y / l; line[5] = d.z / l; line[6] = max; const i = this.hit(false, SOFT | BODY); if (i < 0) return null;

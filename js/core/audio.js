@@ -17,7 +17,7 @@ export function unlock(){
       }catch(err){console.warn('Audio',name,err);}
     }));
   }
-  if(ctx.state==='suspended')ctx.resume();
+  if(ctx.state!=='running'&&ctx.state!=='closed')ctx.resume().catch(()=>{}); // 'interrupted' after a phone call on an iPhone
   return ready;
 }
 // Pan and attenuate in listener space. Echo taps share the decoded sample.

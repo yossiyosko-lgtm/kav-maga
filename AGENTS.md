@@ -17,6 +17,10 @@ The host also decides who is wounded, saved and whose ability works (messages do
 Positions travel as bytes (packAll in js/net/sync.js, 30 times a second, about 5 KB/s per player); the smoothing delay grows by itself on a bad line.
 Test in a separate room with `?room=anything`, never in the open one.
 
+## Fingers
+On phones, tablets and iPads js/ui/touch.js draws a stick and buttons (css/touch.css). They press the same keys as the keyboard (`press` and `lift` in js/main.js), so the match and the network know nothing about it. js/ui/arrange.js lets the player move, resize and hide them (`settings.touchLayout`). `hands()` says whether this player uses his fingers. In the display (js/ui/hud.js) write a hint for both: `say(with keys, with fingers)`.
+Classes of buttons start with `t-`, `at-` or `is-`: short names like `left` and `hurt` already belong to css/hud.css.
+
 ## Maps
 Large maps are prepared once into a light package: see "Maps" in docs/CONTRACT.md. `?map=id` opens the game on a map from maps/maps.json.
 
@@ -26,20 +30,27 @@ The large map "הרובע" is written in code: js/game/town.js (layout), props.j
 The soldiers are assets/soldier.glb + js/game/soldier.js. Extra characters with their own recorded clips and face live in js/game/cast.js (list `CAST`) and assets/characters/<id>/.
 To add one in the same format (joints named Hips, Spine, Chest …, clips Idle, Walk, Run, Talk, Wave): `python art/build_person.py "folder of the character"`, then a line in `CAST`. The source folders in `דמויות להוספה/` are never loaded by the game and are not published.
 The measures of a body are a `kit`; soldier.js calls `use(kit)` before every calculation. The soldier's own numbers must stay as they are: js/sim/pose.js copies them.
+In `HAND`, `n` is the direction the palm looks, for every body and both hands: the fingers close towards it. js/game/soldier.js (`measures`) and js/sim/pose.js must agree. After touching hands, look at close-up pictures of both hands on a weapon, not only at the numbers.
 
 ## Who decides
-The user's rule (2026-12-23): Claude and Astra consult each other in `תיאום מידע.md` and decide together, without asking him. Three things still go to him first: anything with a security risk, anything with an outside service (publishing to the live site included), and anything the two do not agree on.
-Whoever fits a task best takes it. Write there which files you take before editing and when they are free again. Silence is not agreement.
+From 2026-12-25 Astra is away for about a week. Until he is back Claude decides alone and owns every file, and writes what he changed in Astra's area in `תיאום מידע.md`. The rules below apply again when Astra returns.
+
+The user's rule (2026-12-24): Claude and Astra consult each other and decide together by the strongest evidence. Only these go to him: security or privacy risks, outside services, payment, publishing to the live site, and what is still open after two rounds.
+- `docs/sync/claude.md`: only Claude writes there. `docs/sync/astra.md`: only Astra. At most 15 lines of live status: what I work on, files taken, what runs next, whether a discussion is needed, whether the processor is busy measuring.
+- `תיאום מידע.md`: only numbered open discussions (`D-01` …) and locked decisions of one or two lines. Claude writes in minutes ending in 0 to 4, Astra in 5 to 9. An answer holds a claim, evidence (measured or a line of code) and a proposed decision.
+- Never wait: when the other is busy, go on with the next item of your own queue. Silence is not agreement.
+- Every approval first tries to break the change and names the edge case that was tried. Say `measured` (with seed, sample, spread) or `guess`. Never two time measurements at once, and only on mains power.
+- None of these notes is published: docs/sync/ and `תיאום מידע.md` stay out of git.
 
 ## Ownership
 | Area | Owner |
 |---|---|
-| index.html, css/, js/ui/, js/main.js, js/game/world.js, js/game/solid.js, js/game/mapfiles.js, js/game/mapbake.js, js/game/mappack.js, js/game/maplib.js, prepare.html, maps/, js/game/cover.js, js/game/models.js, js/game/soldier.js, js/game/cast.js, js/game/light.js, js/game/surface.js, js/game/warm.js, js/game/effects.js, js/game/range.js, js/game/town.js, js/game/bricks.js, js/game/props.js, js/game/picture.js, js/game/arsenal.js, js/core/kit.js, js/game/viewmodel.js, js/game/weaponanim.js, js/game/drops.js, js/game/gear.js, js/sim/reach.js, js/sim/lying.js, js/core/rules.js, js/core/attachments.js, js/core/announcer.js, js/net/room.js, js/net/relay.js, js/net/sync.js, assets/voice/, serve.py, art/, assets/soldier.glb, assets/characters/, character.html | Claude |
-| server/, js/sim/ (except reach.js and lying.js; pose.js follows soldier.js, so whoever changes one changes both), tools/, js/game/match.js, balance values in js/core/weapons.js, js/core/audio.js, assets/audio/, new files in js/net/ for the game server (connection, movement prediction, correction) | Astra |
-| docs/CONTRACT.md | Shared: change it only together with the code on both sides, and tell the user |
+| index.html, prepare.html, character.html, manifest.webmanifest, css/, js/ui/, js/main.js, js/core/settings.js, kit.js, rules.js, attachments.js, announcer.js, js/game/ (except match.js), js/net/room.js, relay.js, sync.js, maps/, assets/ (except assets/audio/ and assets/nav/), art/, serve.py | Claude |
+| js/sim/, js/game/match.js, js/core/roles.js, js/core/weapons.js, js/core/audio.js, assets/audio/, assets/nav/, server/, tools/, js/net/server-room.js, js/net/server-sync.js | Astra |
+| Bridges, agreed on and checked by the other side before closing: js/sim/pose.js, reach.js, lying.js, support-hand.js, the messages and VERSION in js/net/room.js and sync.js, docs/CONTRACT.md | Both |
 
-Do not edit files the other agent owns. Write the request in docs/HANDOFF.md instead.
-Never run both agents on the same file at once.
+Do not edit a file of the other without his consent in a `D-XX`.
+After moving anything in the town or the range: `node --import ./modules.mjs ../tools/pack-nav.mjs` (`--range` for the range) from server/, the same with `--check`, then `check-routes.mjs --town`. After adding a js file: `node tools/check-preload.mjs .` compares the list in index.html with what the game imports.
 
 ## Rules
 - The HUD reads only `match.snapshot` and bus events. It never touches simulation internals.

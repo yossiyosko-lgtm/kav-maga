@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { settings } from '../core/settings.js';
 import { lit } from './light.js';
 import { picks } from '../core/attachments.js';
+import { arsenal } from './arsenal.js';
 
 // colour, metalness, roughness
 const MAT = { steel: [0x2c3337, .85, .34], black: [0x14181a, .4, .5], alloy: [0x3a4549, .65, .42], poly: [0x1c2123, 0, .72], tan: [0x6f5735, 0, .66], wood: [0x6b3a1b, 0, .42], brass: [0xc9973f, .95, .25], red: [0x9c2018, 0, .45], glass: [0x122a38, .9, .08], white: [0xe8eee6, 0, .5],
@@ -142,6 +143,7 @@ const MAKE = {
     return { ...s, muzzle: k.as('barrel', () => muzzle(k, p.barrel, .0075, -.15, .02, false)), bore: .02, port: [.02, .035, -.01], slide: .038, grip: [0, -.07, .055], fore: [.02, -.085, .05], magAt: [0, -.165, .078], charge: [0, .045, .06], butt: .5, pistol: true };
   },
 };
+Object.assign(MAKE, arsenal({ reflex, scope, muzzle, lower }));
 const cache = {};
 function made(id, p) {
   const key = id + Object.values(p); if (cache[key]) return cache[key];
@@ -186,8 +188,8 @@ const FROM = { sight: [0, .09, 0], barrel: [0, 0, -.13], mag: [0, -.13, .02], gr
 // One canvas over the whole page draws the weapon in `stage` and every picture in `tiles()` ([{ el, slot, key }]). Only parts on screen are drawn. Stops when it leaves the page.
 export function weaponBench(stage, getId, tiles) {
   const { r, s, mat, cam, pivot } = showroom(), cv = r.domElement, still = matchMedia('(prefers-reduced-motion:reduce)').matches; shade ??= new THREE.MeshLambertMaterial({ color: 0x9db2b8 });
-  let yaw = 0, pitch = .12, grab = false, before = performance.now(), clock = 0; cv.className = 'bench-view'; cv.removeAttribute('style');
-  stage.onpointerdown = e => { grab = true; stage.setPointerCapture(e.pointerId); }; stage.onpointerup = stage.onpointercancel = () => { grab = false; }; stage.onpointermove = e => { if (!grab) return; yaw += e.movementX * .009; pitch = THREE.MathUtils.clamp(pitch + e.movementY * .006, -.7, .9); };
+  let yaw = 0, pitch = .12, grab = null, before = performance.now(), clock = 0; cv.className = 'bench-view'; cv.removeAttribute('style');
+  stage.onpointerdown = e => { grab = [e.clientX, e.clientY]; stage.setPointerCapture(e.pointerId); }; stage.onpointerup = stage.onpointercancel = () => { grab = null; }; stage.onpointermove = e => { if (!grab) return; yaw += (e.clientX - grab[0]) * .009; pitch = THREE.MathUtils.clamp(pitch + (e.clientY - grab[1]) * .006, -.7, .9); grab = [e.clientX, e.clientY]; };
   const view = (el, half, turn, tip) => {
     const b = el.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight || b.width < 4) return; const y = innerHeight - b.bottom, w = b.width / b.height; r.setViewport(b.left, y, b.width, b.height); r.setScissor(b.left, y, b.width, b.height);
     const h = w > 1 ? half / w : half, x = w > 1 ? half : half * w; cam.left = -x; cam.right = x; cam.top = h; cam.bottom = -h; cam.updateProjectionMatrix(); pivot.rotation.set(0, turn, 0); cam.position.set(-3 * Math.cos(tip), 3 * Math.sin(tip), 0); cam.lookAt(0, 0, 0); r.render(s, cam);

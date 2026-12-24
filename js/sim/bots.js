@@ -38,6 +38,7 @@ function patrolSpots(match) {
   });
 }
 
+const SHORT = new Set(['tzira','uzi']); // weapons that must come close
 export class Bots {
   rnd(a, b) { return a + this.m.random() * (b - a); }
   bell() { return (this.m.random() + this.m.random() + this.m.random() - 1.5) * 1.15; }
@@ -143,7 +144,7 @@ export class Bots {
       if (b.way) { const d = Math.hypot(b.way.x - here.x, b.way.y + .37 - here.y, b.way.z - here.z); if (b.way !== b.aimed || d < b.near - .25) { b.aimed = b.way; b.near = d; b.nearAt = m.now; } else if (m.now - b.nearAt > 1.1) { b.nearAt = m.now; if (b.goal && ++b.lost < 3) { const goal = b.goal; b.avoid = { x: b.way.x, z: b.way.z, t: b.lost > 1 ? m.now : -99 }; this.go(p, goal); } else { b.lost = 0; b.path = b.way = b.goal = null; b.mode = 'go'; b.perch = false; b.think = 0; } } }
       if (b.way) { wish.set(b.way.x - here.x, 0, b.way.z - here.z).normalize(); speed = b.mode === 'cover' ? 6 : !foe && b.rush ? b.rush : foe ? 3.3 : p.alert ? 4.3 : b.left > 7 ? 6 : 4.8; }
     } else if (foe && b.mode === 'fight') {
-      const d = flat(here, foe.cap.start), like = g.id === 'tzira' ? 9 : 17, y = yawTo(here, foe.cap.start), node = b.node;
+      const d = flat(here, foe.cap.start), like = SHORT.has(g.id) ? 9 : 17, y = yawTo(here, foe.cap.start), node = b.node;
       if (m.now > b.sideAt) { b.side *= -1; b.sideAt = m.now + this.rnd(.45, 1.3); }
       const push = d > like + 6 ? .6 : d < 5 ? -.7 : 0; wish.set(Math.cos(y) * b.side - Math.sin(y) * push, 0, -Math.sin(y) * b.side - Math.cos(y) * push).normalize();
       if (node >= 0 && !this.nav.open(node, wish.x, wish.z, 1.2)) { b.side *= -1; b.sideAt = m.now + this.rnd(.4, .9); wish.set(Math.cos(y) * b.side, 0, -Math.sin(y) * b.side); if (!this.nav.open(node, wish.x, wish.z, .7)) wish.set(0, 0, 0); }
@@ -257,7 +258,7 @@ export class Bots {
       const d = flat(here, foe.cap.start);
       if (smart && now > (b.calm ?? 0) && d > 4 && (weak || (dry && d > 7)) && this.hide(p, foe)) { if (weak && d > 9) this.screen(p, foe); return; }
       if (b.mode === 'point' && this.onPoint(p)) { b.path = null; b.mode = 'fight'; return; }
-      if (d > (g.id === 'tzira' ? 24 : 38) && b.nerve > .5 && !boss) { if (b.mode !== 'close' || !b.path) { b.mode = 'close'; p.crouching = false; this.go(p, m.feet(foe)); } return; }
+      if (d > (SHORT.has(g.id) ? 24 : 38) && b.nerve > .5 && !boss) { if (b.mode !== 'close' || !b.path) { b.mode = 'close'; p.crouching = false; this.go(p, m.feet(foe)); } return; }
       b.mode = 'fight'; b.path = null; return;
     }
     if (was || b.mode === 'fight' || b.mode === 'close') {                        // just lost sight of someone

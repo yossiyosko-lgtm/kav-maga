@@ -30,17 +30,26 @@ export async function gather(world) {
     const one = new Actor(0x2f8fe0, new THREE.Group(), { kit }); await world.renderer.compileAsync(one.group, world.camera, world.scene);
   } catch (e) { console.warn('character', id, e); }
 }
+// Bare skin inside a sleeve becomes thinner from the wrist up, so that it never comes out through the cloth when the hand bends
+function tuck({ geometry: { attributes: { position: p } }, skeleton }, REST) {
+  const v = V(), m = skeleton.bones[0].matrixWorld.clone().multiply(skeleton.boneInverses[0]), back = m.clone().invert(); // the file keeps the points in a scale of its own
+  for (const s of 'LR') {
+    const wrist = REST['hand' + s], d = wrist.clone().sub(REST['larm' + s]), long = d.length(), at = V(); d.divideScalar(long); keep(d);
+    for (let i = 0; i < p.count; i++) { at.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m); v.copy(at).sub(wrist); const t = v.dot(d), k = smoothstep(-t, .005, .04) * .55; if (!k || -t > long || v.addScaledVector(d, -t).length() > .07) continue; at.addScaledVector(v, -k).applyMatrix4(back); p.setXYZ(i, at.x, at.y, at.z); }
+  }
+}
 function prepare(id, file, gltf) {
-  const scene = gltf.scene, REST = {}, places = {}, over = {}, side = [], maps = {}; scene.updateMatrixWorld(true);
+  const scene = gltf.scene, REST = {}, places = {}, over = {}, side = [], maps = {}, skins = []; scene.updateMatrixWorld(true);
   scene.traverse(o => {
     if (o.isBone) { places[o.name] = keep(o.getWorldPosition(V())); over[o.name] = o.parent.isBone ? o.parent.name : null; if (BONES[o.name]) REST[BONES[o.name]] = places[o.name]; }
-    if (!o.isMesh) return; const m = o.material; if (o.name !== 'mesh_shadow') maps[m.name] ??= m; unpack(o.geometry); o.frustumCulled = false; o.receiveShadow = !/lens|hair|eyes/.test(o.name);
+    if (!o.isMesh) return; const m = o.material; if (o.name !== 'mesh_shadow') maps[m.name] ??= m; unpack(o); if (m.name === 'skin') skins.push(o); o.frustumCulled = false; o.receiveShadow = !/lens|hair|eyes/.test(o.name);
   });
+  for (const o of skins) tuck(o, REST);
   // the soldier has three joints in the back and one for three fingers; this body has two and three
   REST.spine = keep(places.Hips.clone().lerp(places.Spine, .5)); for (const s in SIDES) { const l = SIDES[s], mid = k => keep(['Middle', 'Ring', 'Pinky'].reduce((a, n) => a.add(places[s + n + k]), V()).divideScalar(3)); REST['fing1' + l] = mid(1); REST['fing2' + l] = mid(2); for (const n of ['Middle', 'Ring', 'Pinky']) side.push({ name: s + n + 1, turn: 'fing1' + l, over: 'hand' + l, rest: places[s + n + 1], from: REST['hand' + l] }, { name: s + n + 2, turn: 'fing2' + l, over: 'fing1' + l, up: s + n + 1, rest: places[s + n + 2], from: places[s + n + 1] }); }
   for (const t of Object.values(maps)) if (t.map) t.map.anisotropy = 4;
   scene.traverse(o => { if (!o.isMesh) return; if (o.name === 'mesh_shadow') { o.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); o.castShadow = true; } else if (o.material.name !== 'team') o.material = paint(o.material.name, maps); });
-  const kit = { ...measures(scene, REST, V(...CAST[id].drop)), id, file, side, maps, team: new Map() }; for (const h of Object.values(kit.HAND)) h.n.negate(); // here n is where the palm looks, so the fingers close around the grip
+  const kit = { ...measures(scene, REST, V(...CAST[id].drop)), id, file, side, maps, team: new Map() };
   kit.clips = Object.fromEntries(gltf.animations.map(a => [a.name, new Clip(a, over)])); return kit;
 }
 const BRIGHT = { gear: 1.5, team: 1, skin: 1.55, hair: 1.05, eyes: 1.1 };
@@ -113,13 +122,14 @@ export class Actor extends fingers(Soldier) {
     // the weapon hangs in the right hand while nobody is around, and comes up to the shoulder when somebody is
     const arm = (from, n, flip) => R.chest.clone().multiply(flip ? mirrored(from.chest).invert() : from.chest.clone().invert()).multiply(flip ? mirrored(from[across(n)]) : from[n]); // the clip's arm, on the chest as it stands now
     const ahead = R.chest.clone().multiply(euler(0, -.42, .1)); // the left shoulder goes forward with the weapon
-    this.set('clavL', w > .001 ? ahead.slerp(arm(T, 'clavL'), w) : ahead); this.set('clavR', w > .001 ? R.chest.clone().slerp(arm(T, 'clavR'), w) : R.chest); let pole = V(-.75, -1, -.15);
-    if (w > .001) {
+    const g = w * (1 - fast * mv); // running, both hands hold it, like every soldier
+    this.set('clavL', g > .001 ? ahead.slerp(arm(T, 'clavL'), g) : ahead); this.set('clavR', g > .001 ? R.chest.clone().slerp(arm(T, 'clavR'), g) : R.chest); let pole = V(-.75, -1, -.15);
+    if (g > .001) {
       weapon.position.add(hold.applyQuaternion(R.chest).add(P.chest).sub(pocket)); const H = kit.HAND.R, part = (a, b) => REST[b].clone().sub(REST[a]).applyQuaternion(arm(T, a)), sh = P.clavR.clone().add(part('clavR', 'uarmR')), el = sh.clone().add(part('uarmR', 'larmR')), fore = part('larmR', 'handR'), wr = el.clone().add(fore), palm = wr.clone().add(H.a.clone().multiplyScalar(.085).addScaledVector(H.n, .028).applyQuaternion(arm(T, 'handR')));
       const up = clamp(Math.atan2(fore.y, Math.max(.02, fore.z)) * .42 + .22, -.42, .5), q = euler(-up, .07 + hipYaw * .3).multiply(Q().setFromAxisAngle(Y, Math.PI)), at = palm.sub(V(...act.r).multiply(weapon.scale).applyQuaternion(q)); at.x -= .02;
-      weapon.position.lerp(at, w); weapon.quaternion.slerp(q, w); pole = pole.normalize().lerp(el.clone().sub(sh.lerp(wr, .5)).normalize(), w); // the elbow stays where the clip has it
+      weapon.position.lerp(at, g); weapon.quaternion.slerp(q, g); pole = pole.normalize().lerp(el.clone().sub(sh.lerp(wr, .5)).normalize(), g); // the elbow stays where the clip has it
     }
-    grip(this, weapon, act, pole, V(.55, -1, -.1)); if (w > .001) this.left(n => arm(T, n), w);
+    grip(this, weapon, act, pole, V(.55, -1, -.1)); if (g > .001) this.left(n => arm(T, n), g);
     // talking and waving: the left hand, because the right one holds the weapon
     const a = this.acting; if (!a) return; a.t += dt; const end = ACTS[a.name]; if (a.t >= end) { this.acting = null; return; }
     a.k = Math.min(smoothstep(a.t, 0, .35), 1 - smoothstep(a.t, end - .4, end)) * calm * this.free * (1 - ready); if (a.k < .001) return; const O = other.put(kit.clips[a.name], a.t).R; this.left(n => arm(O, n, a.name === 'Wave'), a.k); this.set('head', R.head.clone().slerp(euler(-s.pitch * .9).multiply(a.name === 'Wave' ? mirrored(O.head) : O.head), a.k * .7));

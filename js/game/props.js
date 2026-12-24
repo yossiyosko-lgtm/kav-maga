@@ -13,6 +13,10 @@ export const C = { white: [.62, .60, .55], cream: [.60, .52, .37], sand: [.52, .
 
 // --- the sheet: all the flat pictures, painted once in the page ---
 const W = 2048, H = 1024, SPOTS = {
+  // Unused 32px strip below grass and ivy. Painted once for all vehicles.
+  lens: [1088,480,56,32], tail: [1144,480,40,32], pane: [1184,480,96,32],
+  doors: [1280,480,128,32], grille: [1408,480,80,32], cab: [1488,480,48,32],
+  rimCar: [1024, 480, 32, 32], rimTruck: [1056, 480, 32, 32],
   leaf: [0, 0, 512, 512], wire: [512, 0, 512, 512], frond: [1024, 0, 512, 224], grass: [1024, 224, 256, 256], ivy: [1280, 224, 256, 256], rug: [1536, 0, 512, 320], art0: [1536, 320, 128, 192], art1: [1664, 320, 128, 192], art2: [1792, 320, 128, 192], art3: [1920, 320, 128, 192],
   sign0: [0, 512, 512, 96], sign1: [0, 608, 512, 96], sign2: [0, 704, 512, 96], sign3: [0, 800, 512, 96], sign4: [512, 512, 512, 96], sign5: [512, 608, 512, 96], sign6: [512, 704, 512, 96], sign7: [512, 800, 512, 96], tag0: [0, 896, 512, 128], tag1: [512, 896, 512, 128],
   goods: [1024, 512, 512, 256], books: [1024, 768, 512, 128], fruit0: [1536, 512, 128, 128], fruit1: [1664, 512, 128, 128], fruit2: [1792, 512, 128, 128], fruit3: [1920, 512, 128, 128], screen: [1536, 640, 192, 128], tv: [1728, 640, 192, 128], clock: [1920, 640, 128, 128], plate: [1024, 896, 256, 64], keys: [1024, 960, 256, 64], lid: [1280, 896, 128, 128], crack: [1408, 896, 128, 128], stain: [1536, 768, 256, 256], paper: [1792, 768, 256, 128], curtain: [1792, 896, 256, 128],
@@ -37,7 +41,7 @@ export function paintSheet(rnd) {
   on('art2', (w, h) => { sun(w, h, ['#6fa3b8', '#dfe7df'], '#4f6a38', '#6d8a6d'); x.fillStyle = '#2f4a22'; for (let i = 0; i < 6; i++) { x.beginPath(); x.ellipse(16 + i * 20, h * .66, 7, 22 + R(0, 14), 0, 0, 7); x.fill(); } frame(w, h, '#8a7044'); });
   on('art3', (w, h) => { x.fillStyle = '#c8b48a'; x.fillRect(0, 0, w, h); x.fillStyle = '#7a1f17'; x.font = '900 34px Arial'; x.textAlign = 'center'; x.fillText('הופעה', w / 2, 46); x.fillStyle = '#222'; x.font = '700 18px Arial'; x.fillText('יום חמישי', w / 2, 76); x.beginPath(); x.arc(w / 2, 124, 32, 0, 7); x.fill(); x.fillStyle = '#c8b48a'; x.beginPath(); x.arc(w / 2, 124, 9, 0, 7); x.fill(); x.fillStyle = '#222'; x.fillText('בכיכר', w / 2, 180); });
   const sign = (i, text, back, ink, line = ink) => on('sign' + i, (w, h) => { x.fillStyle = back; x.fillRect(0, 0, w, h); x.strokeStyle = line; x.lineWidth = 4; x.strokeRect(8, 8, w - 16, h - 16); x.fillStyle = ink; x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle'; let s = 62; do x.font = `900 ${s}px Arial, sans-serif`; while (x.measureText(text).width > w - 50 && (s -= 2) > 20); x.fillText(text, w / 2, h / 2 + 4); for (let k = 0; k < 70; k++) { x.fillStyle = rgb(70, 50, 30, R(.03, .2)); x.fillRect(R(0, w), R(0, h), R(2, 26), R(1, 5)); } });
-  sign(0, 'מכולת השכונה', '#1f4f7a', '#f4efe0'); sign(1, 'קפה הכיכר', '#3a2417', '#ecd9ab'); sign(2, 'מאפיית הבוקר', '#c9b182', '#4a2412'); sign(3, 'מספרה', '#7d1d1a', '#f4efe0'); sign(4, 'מוסך הרובע', '#d3a520', '#1c1c1c'); sign(5, 'מחסן 7', '#4a5148', '#e8e6d8'); sign(6, 'רחוב הגפן', '#214d8c', '#ffffff'); sign(7, 'אין כניסה', '#9c1f1a', '#ffffff');
+  sign(0, 'מכולת השכונה', '#1f4f7a', '#f4efe0'); sign(1, 'קפה הכיכר', '#3a2417', '#ecd9ab'); sign(2, 'מעדניית הבוקר', '#c9b182', '#4a2412'); sign(3, 'קפה הגפן', '#244963', '#f4efe0'); sign(4, 'מוסך הרובע', '#d3a520', '#1c1c1c'); sign(5, 'מוסך 7', '#4a5148', '#e8e6d8'); sign(6, 'רחוב הגפן', '#214d8c', '#ffffff'); sign(7, 'אין כניסה', '#9c1f1a', '#ffffff');
   on('tag0', (w, h) => { x.direction = 'rtl'; x.textAlign = 'center'; x.font = 'italic 900 92px Arial'; x.lineWidth = 12; x.lineJoin = 'round'; x.strokeStyle = '#15233a'; x.strokeText('הרובע שלנו', w / 2, 92); x.fillStyle = '#d8b23a'; x.fillText('הרובע שלנו', w / 2, 92); });
   on('tag1', (w, h) => { x.direction = 'rtl'; x.textAlign = 'center'; x.font = 'italic 900 84px Arial'; x.fillStyle = '#8d2420'; x.fillText('עד הסוף!', w / 2, 88); for (let i = 0; i < 6; i++) x.fillRect(110 + i * 55, 92, 5, R(8, 34)); });
   const PACKS = [[176, 40, 34], [210, 158, 40], [44, 92, 130], [230, 222, 200], [62, 110, 62], [200, 98, 40], [120, 60, 100], [240, 200, 90]];
@@ -48,6 +52,59 @@ export function paintSheet(rnd) {
   on('screen', (w, h) => { x.fillStyle = '#123047'; x.fillRect(0, 0, w, h); x.fillStyle = '#dfe8ea'; x.fillRect(16, 16, w - 32, h - 40); x.fillStyle = '#3a5a70'; for (let i = 0; i < 7; i++) x.fillRect(w - 30 - R(50, 120), 26 + i * 10, 120, 4); frame(w, h, '#111', 6); });
   on('tv', (w, h) => { x.fillStyle = '#07090b'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, 'rgba(140,170,190,.35)'); g.addColorStop(.45, 'rgba(140,170,190,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); frame(w, h, '#121314', 7); });
   on('clock', (w, h) => { x.fillStyle = '#17181a'; x.beginPath(); x.arc(64, 64, 62, 0, 7); x.fill(); x.fillStyle = '#ece7d8'; x.beginPath(); x.arc(64, 64, 54, 0, 7); x.fill(); x.strokeStyle = '#17181a'; for (let i = 0; i < 12; i++) { const a = i * .5236; x.lineWidth = i % 3 ? 3 : 6; x.beginPath(); x.moveTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44); x.lineTo(64 + Math.cos(a) * 51, 64 + Math.sin(a) * 51); x.stroke(); } x.lineWidth = 5; x.beginPath(); x.moveTo(64, 64); x.lineTo(40, 44); x.moveTo(64, 64); x.lineTo(98, 40); x.stroke(); });
+  for (const heavy of [false,true]) on(heavy ? 'rimTruck' : 'rimCar', () => {
+    const disc = (x0,y0,r,col) => { x.beginPath(); x.arc(x0,y0,r,0,Math.PI*2); x.fillStyle=col; x.fill(); };
+    x.translate(16,16);
+    const metal=x.createLinearGradient(0,-14,0,14);
+    ['#eeeeea','#838a90','#d3d2c6','#575c60'].forEach((c,i)=>metal.addColorStop(i/3,c));
+    disc(0,0,14,'#282926'); disc(0,0,13,metal); disc(0,0,11.4,'#454644'); disc(0,0,10.6,metal);
+    const n=heavy?8:5;
+    for(let i=0;i<n;i++){
+      x.rotate(2*Math.PI/n);
+      disc(0,-8,heavy?1.8:2.55,'#202428');
+      disc(0,-4,.94,'#292b2e');
+    }
+    disc(0,0,3,'#4a4a48'); disc(0,0,2.3,metal);
+  });
+  const bands = (h, colors) => {
+    const g = x.createLinearGradient(0,0,0,h);
+    colors.forEach((color,i) => g.addColorStop(i/(colors.length-1),color));
+    return g;
+  };
+  for (const rear of [false,true]) on(rear ? 'tail' : 'lens', (w,h) => {
+    x.fillStyle = '#252328'; x.fillRect(0,0,w,h);
+    x.fillStyle = bands(h, rear ? ['#570e0c','#fa5037','#8d120b','#ec3923'] : ['#36404a','#fafaf4','#838c90','#e9e6da']);
+    x.fillRect(3,3,w-6,h-6);
+    x.fillStyle = '#ffffff44';
+    for(let j=5;j<w-4;j+=4) x.fillRect(j,4,1,h-8);
+    if(rear){ x.fillStyle='#ffc986'; x.fillRect(4,18,w-8,4); }
+    else for(const u of [16,39]){
+      x.beginPath(); x.arc(u,16,9,0,2*Math.PI); x.strokeStyle='#414956'; x.lineWidth=2; x.stroke();
+      x.fillStyle='#fffde8'; x.fillRect(u-4,13,8,5);
+    }
+  });
+  for (const cab of [false,true]) on(cab ? 'cab' : 'pane', (w,h) => {
+    x.beginPath();
+    if(cab) x.rect(0,0,w,h);
+    else { x.moveTo(1,31); x.lineTo(26,1); x.lineTo(72,1); x.lineTo(95,31); x.closePath(); }
+    x.clip(); x.fillStyle=bands(h,['#15252e','#506575','#263439','#141c21']); x.fillRect(0,0,w,h);
+    x.fillStyle='#c8e4f024'; x.transform(1,0,-.65,1,0,0); x.fillRect(w*.56,0,9,h); x.fillRect(w*.56+12,0,2,h);
+  });
+  on('doors',(w,h)=>{
+    x.strokeStyle='#443b35'; x.lineWidth=1.08; x.beginPath();
+    x.moveTo(5,0); x.lineTo(10,28); x.lineTo(108,28); x.lineTo(123,0);
+    x.moveTo(74,0); x.lineTo(74,28); x.stroke();
+    x.fillStyle='#2c2825'; x.fillRect(100,6,10,2);
+    x.fillStyle='#eee6ce'; x.fillRect(100,6,10,1);
+  });
+  on('grille',(w,h)=>{
+    x.fillStyle='#15181a'; x.fillRect(0,0,w,h);
+    for(let j=3;j<h;j+=6){
+      x.fillStyle='#939da0'; x.fillRect(0,j,w,1);
+      x.fillStyle='#434a4c'; x.fillRect(0,j+1,w,2);
+    }
+    x.fillStyle='#b3b8b7'; for(let i=0;i<w;i+=13) x.fillRect(i,4,1,2);
+  });
   on('plate', (w, h) => { x.fillStyle = '#e0b21c'; x.fillRect(0, 0, w, h); x.fillStyle = '#1b3f8a'; x.fillRect(0, 0, 26, h); x.fillStyle = '#141414'; x.font = '900 50px Arial'; x.textAlign = 'center'; x.fillText('27-418-63', w / 2 + 12, 50); frame(w, h, '#141414', 4); });
   on('keys', (w, h) => { x.fillStyle = '#1a1b1d'; x.fillRect(0, 0, w, h); x.fillStyle = '#3a3c40'; for (let r = 0; r < 4; r++) for (let i = 0; i < 15; i++) x.fillRect(6 + i * 16.4, 5 + r * 14, 14, 11); });
   on('lid', () => { x.fillStyle = '#34332f'; x.beginPath(); x.arc(64, 64, 63, 0, 7); x.fill(); x.fillStyle = '#4c4a44'; for (let i = 0; i < 8; i++) for (let k = 0; k < 8; k++) if ((i + k) % 2 && Math.hypot(i * 14 + 15 - 64, k * 14 + 15 - 64) < 50) x.fillRect(i * 14 + 10, k * 14 + 10, 10, 10); x.strokeStyle = '#1d1c1a'; x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 57, 0, 7); x.stroke(); });
@@ -66,7 +123,7 @@ export function props(b, rnd) {
   const soft = (look, x, y, z, w, h, d, r, o = {}) => { const g = once('s' + [w.toFixed(2), h.toFixed(2), d.toFixed(2), r], () => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w * .49, h * .49, d * .49))).clone(); if (o.tip) g.rotateX(o.tip); if (o.roll) g.rotateZ(o.roll); if (o.turn) g.rotateY(o.turn); g.translate(x, y + h / 2, z); b.shape(look, g, o); if (!o.ghost) b.wall3(x, y, z, w, h, d, o.flag); };
   // A side view (x, y) pulled out to a width, with soft edges
   const cut = (look, points, wide, o = {}) => b.shape(look, once('c' + [points, wide, o.bevel], () => { const s = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), e = o.bevel ?? .05, g = new THREE.ExtrudeGeometry(s, { depth: wide - e * 2, bevelEnabled: e > 0, bevelSize: e, bevelThickness: e, bevelSegments: 1, bevelOffset: -e }); g.translate(0, 0, -wide / 2 + e); const c = toCreasedNormals(g, .7); g.dispose(); return c; }), { ...o, keep: true });
-  const wheel = (x, z, r, w = .22) => { b.roll('paint', x, r, z, r, w, { along: 'z', sides: 14, tint: paint('paint', [.028, .028, .03], 1.3) }); b.roll('trim', x, r, z, r * .58, w + .02, { along: 'z', sides: 10, tint: paint('trim', C.steel, .7) }); };
+  const wheel = (x, z, r, w = .22) => { b.roll('paint', x, r, z, r, w, { along: 'z', sides: 14, tint: paint('paint', [.028, .028, .03], 1.3) }); label(r > .4 ? 'rimTruck' : 'rimCar', x, r, z + Math.sign(z) * (w/2 + .009), 1.23*r, 1.23*r, z < 0 ? Math.PI : 0); };
   const VEIL = new Set(['wire', 'stain', 'paper', 'crack', 'tag0', 'tag1']), label = (part, x, y, z, w, h, turn = 0, o) => b.card(PART[part], x, y, z, w, h, turn, { veil: VEIL.has(part), ...o }), flat = (part, x, z, w, h, turn = 0, y = .012, o) => b.in(x, y, z, turn, () => b.card(PART[part], 0, 0, 0, w, h, 0, { lean: -Math.PI / 2, veil: VEIL.has(part), ...o }));
   Object.assign(P, { soft, cut, label, flat });
 
@@ -92,33 +149,54 @@ export function props(b, rnd) {
   P.till = () => { soft('trim', 0, 0, 0, .36, .16, .34, .03, T('trim', C.dark)); b.box('trim', 0, .16, -.08, .3, .2, .04, T('trim', C.dark)); label('screen', 0, .27, -.055, .26, .16); };
 
   // --- vehicles ---
+  // x is the front (negative) or rear (positive) face, y the lens centre.
+  const lights = (x,y,z,w,h) => {
+    for(const side of [-1,1]) label(x<0?'lens':'tail',x,y,side*z,w,h,Math.sign(x)*Math.PI/2);
+  };
   P.car = (c = C.red, o = {}) => {
-    const dull = o.burnt, body = { tint: paint('paint', dull ? [.06, .045, .035] : c, dull ? 1.3 : .42) }, glass = { tint: paint('trim', [.018, .022, .026], .12) };
+    const dull = o.burnt, body = { tint: paint('paint', dull ? [.06, .045, .035] : c, dull ? 1.3 : .34) }, glass = { tint: paint('trim', [.034, .050, .064], .12) };
     cut('paint', [[-2.08, .3], [-2.12, .62], [-1.98, .82], [-1.05, .94], [.1, .95], [1.55, .97], [2.05, .9], [2.12, .6], [2.05, .3], [1.75, .22], [-1.75, .22]], 1.72, { ...body, bevel: .07 });
     if (!dull) cut('trim', [[-1.12, .9], [-.36, 1.37], [.95, 1.39], [1.62, .92]], 1.46, { ...glass, bevel: .06 });
     cut('paint', [[-.42, 1.35], [-.3, 1.42], [.9, 1.44], [1.04, 1.36]], 1.42, { ...body, bevel: .03 });
     for (const s of [-1, 1]) { for (const [x, y, l, a] of [[-.76, 1.12, .92, .55], [1.32, 1.14, .78, -.62], [.28, 1.13, .5, Math.PI / 2]]) { const g = new THREE.BoxGeometry(l, .06, .05); g.rotateZ(a); g.translate(x, y, s * .715); b.shape('paint', g, body); } b.box('paint', -1.0, .92, s * .93, .14, .12, .16, { ...G, ...body }); b.box('trim', 0, .22, s * .84, 2.5, .1, .06, T('trim', C.dark)); if (!dull) { b.box('paint', -2.09, .62, s * .6, .08, .13, .34, T('paint', [.62, .62, .58], .15)); b.box('paint', 2.07, .68, s * .66, .08, .15, .24, T('paint', [.36, .02, .015], .3)); b.box('trim', .1, .76, s * .862, .16, .025, .015, T('trim', C.dark)); } }
     b.box('trim', -2.1, .34, 0, .1, .14, 1.62, T('trim', C.dark)); b.box('trim', 2.1, .34, 0, .1, .14, 1.62, T('trim', C.dark)); b.box('trim', -2.11, .54, 0, .05, .12, .8, T('trim', C.dark)); if (!dull) { label('plate', -2.165, .41, 0, .46, .11, -Math.PI / 2); label('plate', 2.165, .5, 0, .46, .11, Math.PI / 2); }
-    for (const x of [-1.32, 1.3]) for (const z of [-.78, .78]) { if (dull && x > 0 && z > 0) continue; b.roll('paint', x, .34, z, .39, .16, { along: 'z', sides: 14, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .32, .2); }
+    if (!dull) {
+      lights(-2.136,.685,.6,.33,.127); lights(2.116,.755,.66,.235,.145);
+      label('cab',-.749,1.142,0,1.30,.71,-Math.PI/2,{lean:-1.017});
+      label('grille',-2.141,.60,0,.79,.115,-Math.PI/2);
+      for(const side of [-1,1]){
+        label('pane',.25,1.15,.735*side,2.48,.37);
+        label('doors',.095,.647,.866*side,2.27,.55);
+      }
+    }
+    // The dark arch stands two centimetres out of the side (one would meet the sill). In exactly the same plane the two flicker through each other
+    for (const x of [-1.32, 1.3]) for (const z of [-.78, .78]) { if (dull && x > 0 && z > 0) continue; b.roll('paint', x, .34, z, .39, .2, { along: 'z', sides: 14, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .32, .2); }
     if (dull) { b.box('paint', .1, .5, 0, 2.2, .1, 1.3, T('paint', [.03, .022, .018])); for (const z of [-.36, .36]) { b.box('trim', -.1, .55, z, .5, .2, .5, T('trim', C.brown)); b.box('trim', .2, .7, z, .08, .5, .46, T('trim', C.brown)); } }
     b.wall3(0, 0, 0, 4.22, .93, 1.74); b.wall3(.28, .9, 0, 2.0, .54, 1.44);
   };
   P.van = (c = C.white, part = 'sign2') => {
-    const body = { tint: paint('paint', c, .55) }, glass = { tint: paint('trim', [.018, .022, .026], .12) };
+    const body = { tint: paint('paint', c, .55) }, glass = { tint: paint('trim', [.034, .050, .064], .12) };
     cut('paint', [[-2.5, .35], [-2.55, .95], [-2.3, 1.12], [-1.62, 1.95], [-1.4, 2.08], [2.4, 2.1], [2.5, 2.0], [2.52, .35], [2.1, .28], [-2.1, .28]], 1.9, { ...body, bevel: .06 });
     { const g = new THREE.BoxGeometry(1.02, .03, 1.56); g.rotateZ(.88); g.translate(-1.99, 1.54, 0); b.shape('trim', g, glass); } for (const s of [-1, 1]) { b.box('trim', -1.2, 1.25, s * .945, .86, .56, .02, { ...G, ...glass }); b.box('trim', .6, .6, s * .945, .02, 1.3, .015, T('trim', C.dark)); b.box('trim', -.72, .6, s * .945, .02, 1.3, .015, T('trim', C.dark)); b.box('trim', -1.75, 1.2, s * 1.03, .1, .26, .18, T('trim', C.dark)); label(part, .85, 1.45, s * .965, 2.4, .5, s < 0 ? Math.PI : 0); b.box('paint', -2.5, .72, s * .7, .08, .16, .3, T('paint', C.white, .15)); b.box('paint', 2.5, .85, s * .84, .06, .4, .14, T('paint', [.36, .02, .015], .3)); }
-    b.box('trim', -2.52, .36, 0, .12, .18, 1.8, T('trim', C.dark)); b.box('trim', 2.52, .36, 0, .12, .18, 1.8, T('trim', C.dark)); label('plate', -2.59, .5, 0, .5, .12, -Math.PI / 2); label('plate', 2.59, .5, 0, .5, .12, Math.PI / 2); for (const x of [-1.6, 1.55]) for (const z of [-.85, .85]) { b.roll('paint', x, .38, z, .43, .2, { along: 'z', sides: 14, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .36, .22); }
+    lights(-2.547,.80,.7,.295,.155); lights(2.536,1.05,.84,.135,.39);
+    label('grille',-2.561,.78,0,.97,.24,-Math.PI/2);
+    for(const side of [-1,1]) label('cab',-1.2,1.53,.961*side,.81,.51);
+    b.box('trim', -2.52, .36, 0, .12, .18, 1.8, T('trim', C.dark)); b.box('trim', 2.52, .36, 0, .12, .18, 1.8, T('trim', C.dark)); label('plate', -2.59, .5, 0, .5, .12, -Math.PI / 2); label('plate', 2.59, .5, 0, .5, .12, Math.PI / 2); for (const x of [-1.6, 1.55]) for (const z of [-.85, .85]) { b.roll('paint', x, .38, z, .43, .22, { along: 'z', sides: 14, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .36, .22); }
     b.wall3(.2, 0, 0, 4.7, 2.08, 1.92); b.wall3(-2.3, 0, 0, .6, 1.1, 1.92);
   };
   P.bus = (c = C.green) => {
-    const body = { tint: paint('paint', c.map(v => v * .95), .5) }, low = { tint: paint('paint', C.white, .55) }, glass = T('trim', [.018, .022, .026], .12), L = 10.4; cut('paint', [[-5.15, .34], [-5.2, 1.3], [-5.02, 2.92], [-4.85, 3.05], [5.0, 3.05], [5.18, 2.9], [5.2, .34]], 2.46, { ...low, bevel: .08 });
+    const body = { tint: paint('paint', c.map(v => v * .95), .5) }, low = { tint: paint('paint', C.white, .55) }, glass = T('trim', [.034, .050, .064], .12), L = 10.4; cut('paint', [[-5.15, .34], [-5.2, 1.3], [-5.02, 2.92], [-4.85, 3.05], [5.0, 3.05], [5.18, 2.9], [5.2, .34]], 2.46, { ...low, bevel: .08 });
     for (const s of [-1, 1]) { b.box('paint', 0, .42, s * 1.225, L - .1, .62, .03, { ...G, ...body }); b.box('trim', .1, 1.42, s * 1.225, L - .8, .98, .025, glass); for (let i = 0; i < 7; i++) b.box('paint', -4.4 + i * 1.46, 1.42, s * 1.235, .09, .98, .03, { ...G, ...low }); }
+    lights(-5.236,.72,.95,.295,.19); lights(5.236,.88,1.02,.15,.35);
+    for(const side of [-1,1]) for(let j=0;j<6;j++) label('cab',-3.67+j*1.46,1.91,1.241*side,1.34,.93);
     b.box('trim', -5.13, 1.2, 0, .06, 1.35, 2.16, glass); b.box('trim', 5.17, 1.6, 0, .05, .95, 1.9, glass); b.box('trim', -5.18, 2.6, 0, .05, .24, 1.7, T('trim', C.dark)); label('sign6', -5.22, 2.72, 0, 1.2, .22, -Math.PI / 2); for (const x of [-2.6, 3.4]) b.box('trim', x, .4, 1.24, 1.15, 1.95, .03, glass);
     for (const s of [-1, 1]) { b.box('paint', -5.2, .62, s * .95, .06, .2, .3, T('paint', C.white, .15)); b.box('paint', 5.2, .7, s * 1.02, .06, .36, .16, T('paint', [.36, .02, .015], .3)); } b.box('trim', -5.2, .34, 0, .1, .2, 2.3, T('trim', C.dark)); b.box('trim', 5.2, .34, 0, .1, .2, 2.3, T('trim', C.dark)); b.box('paint', .8, 3.05, 0, 2.2, .18, 1.5, T('paint', C.white));
-    for (const x of [-3.7, 2.1]) for (const z of [-1.08, 1.08]) { b.roll('paint', x, .52, z, .58, .3, { along: 'z', sides: 16, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .48, .28); } b.wall3(0, 0, 0, L, 3.05, 2.46);
+    for (const x of [-3.7, 2.1]) for (const z of [-1.08, 1.08]) { b.roll('paint', x, .52, z, .58, .34, { along: 'z', sides: 16, tint: paint('paint', [.012, .012, .012], 1.4) }); wheel(x, z * 1.03, .48, .28); } b.wall3(0, 0, 0, L, 3.05, 2.46);
   };
   P.truck = (c = C.olive) => {
-    const body = { tint: paint('paint', c, .95) }, k = T('trim', C.dark), glass = T('trim', [.018, .022, .026], .15); b.box('trim', .4, .62, 0, 6.6, .18, .9, k); cut('paint', [[-3.6, .7], [-3.62, 1.3], [-2.55, 1.42], [-2.45, 1.42], [-2.3, 2.2], [-1.15, 2.25], [-1.1, .7]], 2.05, { ...body, bevel: .06 });
+    const body = { tint: paint('paint', c, .95) }, k = T('trim', C.dark), glass = T('trim', [.034, .050, .064], .15); b.box('trim', .4, .62, 0, 6.6, .18, .9, k); cut('paint', [[-3.6, .7], [-3.62, 1.3], [-2.55, 1.42], [-2.45, 1.42], [-2.3, 2.2], [-1.15, 2.25], [-1.1, .7]], 2.05, { ...body, bevel: .06 });
+    lights(-3.671,1.02,.75,.195,.195);
+    for(const side of [-1,1]) label('cab',-1.72,1.775,1.038*side,.71,.51);
     b.box('trim', -2.4, 1.52, 0, .1, .58, 1.75, glass); for (const s of [-1, 1]) { b.box('trim', -1.72, 1.5, s * 1.02, .75, .55, .025, glass); b.box('paint', -2.9, .95, s * 1.0, 1.35, .12, .36, { ...G, ...body }); b.pole('paint', -3.62, .9, s * .72, .02, .02, T('paint', C.white)); b.box('paint', -3.64, .92, s * .75, .05, .2, .2, T('paint', C.white, .2)); b.box('trim', -2.35, 1.6, s * 1.2, .06, .34, .2, k); } b.box('paint', -3.66, .62, 0, .14, .24, 2.1, { ...G, ...body }); for (let i = 0; i < 7; i++) b.box('trim', -3.64, .92, -.42 + i * .14, .04, .34, .05, k);
     b.box('floor', 1.55, 1.0, 0, 4.5, .1, 2.2, { edge: false }); for (const s of [-1, 1]) b.box('paint', 1.55, 1.1, s * 1.08, 4.5, .5, .05, { ...G, ...body }); b.box('paint', -.68, 1.1, 0, .05, .5, 2.2, { ...G, ...body });
     { const g = new THREE.CylinderGeometry(1.1, 1.1, 4.4, 14, 1, true, 0, Math.PI); g.rotateZ(Math.PI / 2); g.rotateX(-Math.PI / 2); g.scale(1, .8, 1); g.translate(1.55, 1.95, 0); const back = g.clone(); const N = back.attributes.normal; for (let i = 0; i < N.count; i++) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i)); const ix = back.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } back.scale(1, .98, .98); const t = { tint: paint('cloth', c.map(v => v * 1.15)) }; b.shape('cloth', g, t); b.shape('cloth', back, t); for (const s of [-1, 1]) b.box('cloth', 1.55, 1.5, s * 1.07, 4.4, .55, .03, { ...G, ...t }); b.box('cloth', -.62, 1.5, 0, .03, 1.3, 2.0, { ...G, ...t }); }
@@ -131,10 +209,10 @@ export function props(b, rnd) {
   P.bags = (l = 3, rows = 5) => { const n = Math.max(2, Math.round(l / .52)), s = l / n, tint = paint('cloth', [.42, .33, .20]); for (let r = 0; r < rows; r++) for (let i = 0; i < n + (r % 2 ? 1 : 0); i++) { const end = r % 2 && (i === 0 || i === n), x = -l / 2 + s * (r % 2 ? i : i + .5) + (end ? i ? -.12 : .12 : 0), v = R(.86, 1.14); b.in(x, .11 + r * .2, R(-.025, .025), R(-.1, .1) + (rnd() < .5 ? Math.PI : 0), () => b.shape('cloth', bag(end ? 3 : rnd() * 3 | 0), { keep: true, tint: [tint[0] * v, tint[1] * v, tint[2] * v, 1] })); } b.wall3(0, 0, 0, l, rows * .2 + .03, .4); };
   P.barrier = (l = 2, c = 0) => { cut('concrete', [[-.3, 0], [-.3, .08], [-.16, .3], [-.1, .86], [.1, .86], [.16, .3], [.3, .08], [.3, 0]], l, { bevel: .015 }); b.wall3(0, 0, 0, .34, .86, l); if (c) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.box('paint', s * .118, .56, -l / 2 + l / 8 + i * l / 4, .012, .16, l / 8, T('paint', c)); };
   P.twall = () => { cut('concrete', [[-.7, 0], [-.7, .2], [-.18, .55], [-.12, 3.3], [.12, 3.3], [.18, .55], [.7, .2], [.7, 0]], 1.5, { bevel: .03 }); b.wall3(0, 0, 0, .3, 3.3, 1.5); b.wall3(0, 0, 0, 1.36, .3, 1.5); };
-  P.drum = (c = C.blue) => { const t = { tint: paint('paint', c, .8), sides: 14 }; b.pole('paint', 0, 0, 0, .29, .88, t); for (const y of [.28, .58]) b.pole('paint', 0, y, 0, .305, .03, { ...t, ghost: true }); b.pole('paint', 0, .88, 0, .295, .02, { ...t, ghost: true }); };
-  P.pallet = (n = 1) => { for (let i = 0; i < n; i++) { const y = i * .145, t = paint('floor', [.36, .26, .15]); for (const z of [-.42, 0, .42]) b.box('floor', 0, y, z, 1.18, .1, .1, { ...G, tint: t }); for (let k = 0; k < 6; k++) b.box('floor', -.5 + k * .2, y + .1, 0, .14, .025, .98, { ...G, tint: t }); } b.wall3(0, 0, 0, 1.18, n * .145, .98); };
+  P.drum = (c = C.blue) => { const t = { tint: paint('paint', c, .8), sides: 14 }; b.pole('paint', 0, 0, 0, .29, .88, t); for (const y of [.28, .58]) b.pole('paint', 0, y, 0, .305, .03, { ...t, tint:paint('paint',c.map(v=>.75*v),.55), ghost: true }); b.pole('paint', 0, .88, 0, .295, .02, { ...t, tint:paint('paint',C.steel,.62), ghost: true }); };
+  P.pallet = (n = 1) => { for (let i = 0; i < n; i++) { const y = i * .145, t = paint('floor', [.36, .26, .15].map(v=>v*[1,.72,1.13,.87,.94][i%5])); for (const z of [-.42, 0, .42]) b.box('floor', 0, y, z, 1.18, .1, .1, { ...G, tint: t }); for (let k = 0; k < 6; k++) b.box('floor', -.5 + k * .2, y + .1, 0, .14, .025, .98, { ...G, tint: t }); } b.wall3(0, 0, 0, 1.18, n * .145, .98); };
   P.crates = (n = 3) => { const at = [[0, 0, 0], [1.25, 0, .06], [.5, 1.2, .05], [.2, 0, 1.25]]; for (let i = 0; i < n; i++) b.in(at[i][0], at[i][1], at[i][2], R(-.08, .08), () => b.box('crate', 0, 0, 0, 1.2, 1.2, 1.2)); };
-  P.tyres = (n = 4) => { for (let i = 0; i < n; i++) { const g = new THREE.TorusGeometry(.27, .11, 5, 11); g.rotateX(Math.PI / 2); g.translate(R(-.04, .04), .11 + i * .2, R(-.04, .04)); b.shape('paint', g, { tint: paint('paint', [.03, .03, .032], 1.4) }); } b.wall3(0, 0, 0, .68, n * .2, .68); };
+  P.tyres = (n = 4) => { for (let i = 0; i < n; i++) { const g = new THREE.LatheGeometry([[.19,-.10],[.337,-.10],[.38,-.064],[.38,.064],[.337,.10],[.19,.10],[.19,-.10]].map(([r,y])=>new THREE.Vector2(r,y)),16); g.translate(R(-.04, .04), .11 + i * .2, R(-.04, .04)); b.shape('paint', g, { tint: paint('paint', [.03, .03, .032], 1.4) }); } b.wall3(0, 0, 0, .68, n * .2, .68); };
   P.box = (look = 'rust', open = false, c = null) => { const o = c ? { tint: paint(look, c) } : {}, L = 6.1, W1 = 2.44, H1 = 2.6; if (!open) b.box(look, 0, 0, 0, W1, H1, L, o); else { b.box(look, -W1 / 2 + .04, 0, 0, .08, H1, L, o); b.box(look, W1 / 2 - .04, 0, 0, .08, H1, L, o); b.box(look, 0, H1 - .1, 0, W1, .1, L, o); b.box('floor', 0, 0, 0, W1 - .1, .12, L, { edge: false }); } for (const x of [-1, 1]) for (const z of [-1, 1]) b.box('trim', x * (W1 / 2 - .06), 0, z * (L / 2 - .06), .16, H1 + .03, .16, T('trim', C.steel)); for (const x of [-1, 1]) for (const z of open ? [] : [1]) { for (const e of [.35, .75]) b.box('trim', x * e, .15, z * (L / 2 + .03), .04, H1 - .3, .04, T('trim', C.steel)); b.box('trim', x * .55, 1.05, z * (L / 2 + .04), .36, .05, .05, T('trim', C.steel)); } };
   P.rubble = (r = 1.4, h = .5) => { for (let i = 0; i < 26 * r; i++) { const a = R(0, 6.28), d = Math.sqrt(rnd()) * r, s = R(.12, .42) * (1.2 - d / r * .7), g = new THREE.BoxGeometry(s, s * R(.4, .8), s * R(.6, 1)); g.rotateX(R(-.7, .7)); g.rotateY(a); g.rotateZ(R(-.7, .7)); g.translate(Math.cos(a) * d, h * (1 - d / r) * R(.3, 1) + s * .15, Math.sin(a) * d); b.shape(rnd() < .3 ? 'brick' : 'concrete', g); } b.wall3(0, 0, 0, r * .9, h * .7, r * .9); };
 
@@ -145,7 +223,7 @@ export function props(b, rnd) {
   P.bin = () => { b.pole('paint', 0, .05, 0, .24, .75, { ...T('paint', C.green), ghost: false, top: .27, sides: 10 }); b.pole('trim', 0, .8, 0, .29, .05, { ...T('trim', C.dark), sides: 10 }); };
   P.trash = () => { for (let i = 0; i < 3; i++) { const g = blob(.27); const A = g.attributes.position; for (let k = 0; k < A.count; k++) A.setY(k, A.getY(k) * .8); g.computeVertexNormals(); g.translate(-.35 + i * .38, .2, R(-.15, .15)); b.shape('cloth', g, { tint: paint('cloth', C.dark, .5) }); } flat('paper', .3, .5, 1.1, .55, R(0, 6)); };
   P.kerb = (x0, x1, z, h = .14, c = [C.white, C.blue], every = 3) => { for (let x = x0, i = 0; x < x1 - .01; x += 1, i++) b.box('concrete', x + .5, -.1, z, .985, h + .1 + .015, .16, { ghost: true, edge: false, tint: c && i % (every * 8) < every * 4 ? paint('concrete', c[i % 2]) : [1.25, 1.25, 1.2, 1] }); };
-  P.cone = () => { b.box('trim', 0, 0, 0, .34, .03, .34, T('trim', C.dark)); b.pole('paint', 0, .03, 0, .13, .5, { ...T('paint', [.36, .13, .02]), top: .03, sides: 10 }); b.pole('paint', 0, .25, 0, .085, .1, { ...T('paint', C.white), top: .065, sides: 10 }); };
+  P.cone = () => { b.box('trim', 0, 0, 0, .34, .03, .34, T('trim', C.dark)); b.pole('paint', 0, .03, 0, .13, .5, { ...T('paint', [.69, .095, .009]), top: .03, sides: 10 }); b.pole('paint', 0, .25, 0, .089, .1, { ...T('paint', C.white), top: .069, sides: 10 }); };
   P.umbrella = (c = C.red) => { b.pole('concrete', 0, 0, 0, .26, .08, { ghost: true, sides: 10 }); b.pole('paint', 0, .08, 0, .025, 2.3, { ...T('paint', C.white), sides: 6 }); const g = new THREE.ConeGeometry(1.45, .5, 8, 1, true), k = g.toNonIndexed(); g.dispose(); k.computeVertexNormals(); k.translate(0, 2.4, 0); const back = k.clone(), P1 = back.attributes.position, N1 = back.attributes.normal; for (let i = 0; i < P1.count; i += 3) { const v = new THREE.Vector3().fromBufferAttribute(P1, i), w = new THREE.Vector3().fromBufferAttribute(P1, i + 1); P1.setXYZ(i, w.x, w.y - .01, w.z); P1.setXYZ(i + 1, v.x, v.y - .01, v.z); for (let q = 0; q < 3; q++) N1.setXYZ(i + q, -N1.getX(i + q), -N1.getY(i + q), -N1.getZ(i + q)); } const t = { tint: paint('cloth', c) }; b.shape('cloth', k, t); b.shape('cloth', back, t); b.wall3(0, 0, 0, .12, 2, .12, BODY); };
   P.roundtable = () => { b.pole('trim', 0, .72, 0, .38, .03, { ...T('trim', C.grey, .5), sides: 14 }); b.pole('trim', 0, 0, 0, .03, .72, { ...T('trim', C.dark), sides: 6 }); b.pole('trim', 0, 0, 0, .2, .03, { ...T('trim', C.dark), sides: 10 }); b.wall3(0, 0, 0, .6, .75, .6, BODY); };
   P.stall = (c = C.red, w = 3) => {

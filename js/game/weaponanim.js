@@ -17,7 +17,7 @@ export function reloadPose(d, t, empty) {
   if (t > .62) p.mag = [0, 0, 0];
   if (empty && d.turnBolt) { p.l = t > .62 ? mix(d.magAt, d.fore, ease(t, .62, .76)) : hand; p.lk = t > .62 ? 1 - ease(t, .62, .74) : reach; return t > .7 ? { ...p, ...turnBolt(d, (t - .7) / .29) } : p; }
   if (empty) {
-    const open = (d.slide || .05) * (d.handle ? ease(t, .765, .84) : 1) * (1 - ease(t, .855, .885)), handle = sum(d.charge, d.release ? [.008 * ease(t, .8, .86), 0, 0] : [0, 0, open]); // a knob is pulled first; a catch is only pressed p.bolt = open / (d.slide || .05);
+    const open = (d.slide || .05) * (d.handle ? ease(t, .765, .84) : 1) * (1 - ease(t, .855, .885)), handle = sum(d.charge, d.release ? [.008 * ease(t, .8, .86), 0, 0] : [0, 0, open]); p.bolt = open / (d.slide || .05); // a knob is pulled first; a catch is only pressed
     if (t > .62) { hand = mix(d.magAt, handle, ease(t, .64, .78)); if (t > .88) { hand = mix(sum(d.charge, [-.02, .01, d.release ? 0 : d.slide || .05]), d.fore, ease(t, .89, 1)); p.lk = 1 - ease(t, .89, .98); } if (t > .85) p.kick = Math.max(p.kick, Math.sin(Math.PI * clamp((t - .85) / .08)) * .7); }
   } else if (t > .62) { hand = mix(d.magAt, d.fore, ease(t, .68, .9)); p.lk = 1 - ease(t, .7, .88); }
   p.l = hand; return p;

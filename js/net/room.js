@@ -7,7 +7,7 @@ import { cleanLoad, current, downNews, hands } from './sync.js';
 import * as relay from './relay.js';
 import { isCast } from '../game/cast.js';
 export const RATE = 30; // news per second
-const VERSION = 6, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const VERSION = 7, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
 const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
 let NAME = `kav-maga-v${VERSION}-${tag || 'open'}`; const wait = ms => new Promise(r => setTimeout(r, ms));
 // Servers that tell a computer its public address, needed for a direct line between two homes
@@ -106,10 +106,11 @@ function lost() {
 // A player waves. The host tells everybody else.
 function greet(id) { if (id !== room.id) room.act?.(id); all({ t: 'act', id }, id); }
 export function wave() { if (!room.live) return; if (room.host) greet(room.id); else room.send({ t: 'act' }); }
-export function all(m, but) { for (const p of room.people) if (p.conn?.open && p.id !== but) p.conn.send(m); }
-room.all = all; room.to = (id, m) => { const c = room.people.find(p => p.id === id)?.conn; if (c?.open) c.send(m); };
+const stamp = m => room.match ? { ...m, T: room.match.now } : m; // when it happened, on the clock of the host
+export function all(m, but) { m = stamp(m); for (const p of room.people) if (p.conn?.open && p.id !== but) p.conn.send(m); }
+room.all = all; room.to = (id, m) => { const c = room.people.find(p => p.id === id)?.conn; if (c?.open) c.send(stamp(m)); };
 room.fastAll = (m, but) => { const raw = m instanceof ArrayBuffer, text = raw ? m : JSON.stringify(m); if (raw) m = { get bin() { return [...new Uint8Array(text)]; } }; for (const p of room.people) if (p.conn?.open && p.id !== but) fast(p.conn, text, m, raw); };
-room.send = m => { if (link?.open) link.send(m); }; room.fast = m => { if (link?.open) fast(link, JSON.stringify(m), m, true); };
+room.send = m => { if (link?.open) link.send(room.match?.me ? { ...m, life: room.match.me.life } : m); }; room.fast = m => { if (link?.open) fast(link, JSON.stringify(m), m, true); };
 function close(quiet) { const p = me, c = link; me = link = null; gate?.close(); gate = null; room.match = null; for (const q of room.people) q.conn?.close(); if (!quiet) room.people = []; room.live = room.host = false; c?.close(); p?.destroy(); }
 export function leave() { run++; resume = null; close(); say('off'); }
 export function tick() {

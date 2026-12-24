@@ -19,7 +19,7 @@ function dress(geo, look) {
   }
   geo.setAttribute('rim', new THREE.BufferAttribute(rim, 4)); geo.setAttribute('look', new THREE.BufferAttribute(id, 1)); return geo;
 }
-export function buildRange() {
+export function buildRange(material = mapMaterial()) {
   const g = new THREE.Group(), parts = [];
   // Box by centre x/z, bottom y. Mirrored through the centre unless `once`.
   const add = (look, geo) => parts.push(dress(geo, look));
@@ -85,7 +85,7 @@ export function buildRange() {
   both('rust', 17, 3, 2.6, 7, 2.7); both('teal', 24, -8, 7, 2.6, 2.7); both('crate', 9.6, 19.6, 1.8, 1.8, 1.8); both('concrete', 3, 20, 5, .8, 1.2);
   both('concrete', 27, 13, .8, 8, 2.8); both('concrete', 29, 2, .8, 7, 2.8); both('concrete', 23.4, 21, 3, .8, 1.2); both('crate', 13, -4.5, 2, 2, 1.3); both('teal', 0, 12, 2.4, 5.6, 2.7);
 
-  const m = new THREE.Mesh(mergeGeometries(parts), mapMaterial()); m.name = 'map'; g.add(m); parts.forEach(q => q.dispose());
+  const m = new THREE.Mesh(mergeGeometries(parts), material); m.name = 'map'; g.add(m); parts.forEach(q => q.dispose());
   for (const [n, s] of [['a', -1], ['b', 1]]) for (let i = 0; i < 6; i++) { const o = new THREE.Object3D(); o.name = `spawn_${n}_${i}`; o.position.set(s * 33.5, .05, -15 + i * 6); g.add(o); }
   for (const [n, x, y, z] of [['a', -21, 0, -3], ['b', 0, 1.6, 0], ['c', 21, 0, 3]]) { const o = new THREE.Object3D(); o.name = 'flag_' + n; o.position.set(x, y + .03, z); g.add(o); }
   return g;

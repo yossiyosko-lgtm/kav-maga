@@ -28,13 +28,14 @@ function material(name, tint = 0xffffff) {
    lit(m, 'body', { gloss: { skin: .28, eyes: .95, cloth: .04 }[name], skin: name === 'skin', cloth: name === 'cloth', vertexGloss: m.vertexColors }); made.set(key, m); return m;
 }
 // The file stores positions as small whole numbers, for a short download. Graphics drivers on Windows are slow with that format, so it becomes plain numbers here.
-function unpack(g) { for (const n of ['position', 'normal']) { const a = g.attributes[n], f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(n, new THREE.BufferAttribute(f, 3)); } }
+// three.js also wants to know how far every body reaches, and works it out from each of its 45,000 corners the first time that body is drawn, in the middle of a fight. One answer fits all (it only decides who is drawn first).
+function unpack(o) { const g = o.geometry; o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .95, 0), 1.3); for (const n of ['position', 'normal']) { const a = g.attributes[n], f = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); } g.setAttribute(n, new THREE.BufferAttribute(f, 3)); } }
 const gunDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); // its own, because the one inside three.js would change program between bodies and weapons in every frame
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); // seen only by the sun: a light copy of the body that throws the shadow
 const TONES = [0xffffff, 0xf6e9e0, 0xe2cabb, 0xc4a694, 0x93705d, 0xf0ddd0], DRESS = { a: [0xffffff, 0xf3efe4, 0xe6ead9], b: [0x8f9aa6, 0x86909a, 0x99a0a3] };
 export async function loadSoldier(progress) {
   const gltf = await new GLTFLoader().loadAsync('assets/soldier.glb', progress), template = gltf.scene, REST = {}; template.updateMatrixWorld(true);
-  template.traverse(o => { if (o.isBone) { REST[o.name] = keep(o.getWorldPosition(V())); OVER[o.name] = o.parent.isBone ? o.parent.name : null; } if (o.isMesh) { const n = o.material.name; unpack(o.geometry); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
+  template.traverse(o => { if (o.isBone) { REST[o.name] = keep(o.getWorldPosition(V())); OVER[o.name] = o.parent.isBone ? o.parent.name : null; } if (o.isMesh) { const n = o.material.name; unpack(o); maps[n] ??= o.material; if (maps[n].map) maps[n].map.anisotropy = 4; o.frustumCulled = false; o.receiveShadow = true; if (o.name === 'mesh_shadow') { o.material = ghost; o.castShadow = true; o.receiveShadow = false; } else o.material = material(n); } });
   base = measures(template, REST);
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -46,7 +47,7 @@ export function measures(scene, REST, drop = V()) {
     LEN['arm' + s] = [REST['uarm' + s].distanceTo(REST['larm' + s]), REST['larm' + s].distanceTo(REST['hand' + s])];
     LEN['leg' + s] = [REST['uleg' + s].distanceTo(REST['lleg' + s]), REST['lleg' + s].distanceTo(REST['foot' + s])];
     const h = REST['hand' + s], a = REST['fing1' + s].clone().sub(h).normalize(), t = REST['index1' + s].clone().sub(REST['fing1' + s]); t.addScaledVector(a, -t.dot(a)).normalize();
-    const n = V().crossVectors(a, t); if (s === 'L') n.negate(); HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
+    const n = V().crossVectors(a, t); if (s === 'R') n.negate(); /* where the palm looks: the fingers close towards it */ HAND[s] = { a: keep(a), t: keep(t), n: keep(n), inv: keep(basis(a, t).invert()) };
   }
   return { scene, REST, LEN, HAND, drop: keep(drop) };
 }
@@ -91,9 +92,11 @@ class Rig {
     this.dir('uarm' + s, 'larm' + s, el.clone().sub(root)); this.set('larm' + s, this.R['uarm' + s]); const fd = wrist.clone().sub(this.P['larm' + s]); this.dir('larm' + s, 'hand' + s, fd);
     const ax = REST['hand' + s].clone().sub(REST['larm' + s]).normalize(), rel = this.R['larm' + s].clone().invert().multiply(q), dot = rel.x * ax.x + rel.y * ax.y + rel.z * ax.z; let tw = 2 * Math.atan2(dot, rel.w); if (tw > Math.PI) tw -= TAU; if (tw < -Math.PI) tw += TAU;
     this.R['larm' + s].multiply(Q().setFromAxisAngle(ax, clamp(tw * .5, -1.3, 1.3))); this.set('hand' + s, q);
-    const c = V().crossVectors(H.a, H.n), f = (n, p, k) => this.set(n + s, this.R[p + s].clone().multiply(Q().setFromAxisAngle(c, k * curl))); f('fing1', 'hand', 1.05); f('fing2', 'fing1', 1.15); f('index1', 'hand', s === 'R' ? .55 : .95); f('index2', 'index1', s === 'R' ? .7 : 1.05); f('thumb1', 'hand', .3); f('thumb2', 'thumb1', .5);
+    const c = V().crossVectors(H.a, H.n), f = (n, p, k) => this.set(n + s, this.R[p + s].clone().multiply(Q().setFromAxisAngle(c, k * curl))); f('fing1', 'hand', 1.05); f('fing2', 'fing1', 1.15); f('index1', 'hand', s === 'R' ? .55 : .95); f('index2', 'index1', s === 'R' ? .7 : 1.05); const T = THUMB[s === 'R' || curl > 1 ? 'grip' : 'under'], out = REST['thumb2' + s].clone().sub(REST['thumb1' + s]).normalize(); // the thumb goes over to the other side of what the hand holds, and lies along it
+    for (const [i, n] of ['thumb1', 'thumb2'].entries()) { const [x, y, z] = T[i], to = H.a.clone().multiplyScalar(x).addScaledVector(H.t, y).addScaledVector(H.n, z).normalize(); this.set(n + s, q.clone().multiply(Q().setFromUnitVectors(out, to))); }
   }
 }
+const THUMB = { grip: [[.35, 0, .94], [.88, -.12, .46]], under: [[.45, .25, .86], [.42, .35, .84]] }; // directions of its two parts: along the fingers, towards the thumb side, where the palm looks
 
 export class Soldier extends Rig {
   static lazy = 0; // a slow processor: poses further away are worked out less often
@@ -104,7 +107,8 @@ export class Soldier extends Rig {
     if (this.kit === base) for (const list of Object.values(this.mesh)) for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = o.name.replace('mesh_', '').replace('lod_', ''); if (wear[k] === false) { o.removeFromParent(); list.splice(i, 1); } else if (k === 'team') { o.material = material('team', color); o.material.emissive.set(color); o.material.emissiveIntensity = .3; } else if (k === 'skin') o.material = material('skin', TONES[any(6, 13)]); else if (k !== 'eyes') o.material = material(k === 'cloth' || k === 'sleeves' ? 'cloth' : 'gear', cloth); }
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95), blob); this.shadow.rotation.x = -Math.PI / 2; this.shadow.position.y = .02; this.group.add(this.shadow); this.detail(0);
   }
-  detail(dist) { const far = dist > 7.5; for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
+  static near = 7.5; // metres. World.resize() brings it closer when the picture has fewer pixels: a body of 60,000 triangles that is 60 pixels tall only costs time
+  detail(dist) { const far = this.far = dist > Soldier.near * (this.far ? .95 : 1.05); /* a small gap between the two ways, so that nobody at the border changes back and forth */ for (const o of this.mesh.near) o.visible = !far; for (const o of this.mesh.far) o.visible = far; }
   // Skip drawing whoever is outside the camera's view or behind walls.
   get at() { return this.rag ? this.rag.p.hips.x : this.group.position; }
   cull(frustum, root, world, dt) {
@@ -115,11 +119,13 @@ export class Soldier extends Rig {
   take(weapon) { this.weapon?.removeFromParent(); this.weapon = weapon; if (weapon.userData.parts) { const { body } = weapon.userData.parts; body.castShadow = true; body.customDepthMaterial = gunDepth; } this.model.add(weapon); }
   shot() { this.kick = 1; }
   hit(dir, power) { this.flinch.addScaledVector(dir.clone().applyAxisAngle(Y, -this.group.rotation.y + Math.PI), power); }
+  // Goes along with the feet without bending anything: the body as it was, and where it can be hit
+  follow(x, y, z) { const g = this.group.position, dx = x - g.x, dy = y - g.y, dz = z - g.z; g.set(x, y, z); for (const h of this.zones) for (const q of [h.a, h.b]) { q.x += dx; q.y += dy; q.z += dz; } if (!this.head) return; this.head.x += dx; this.head.y += dy; this.head.z += dz; }
   // s: { feet, yaw, pitch, vel, ground, crouch, slide, engaged, sprint, reload, block (reach.js), down, lie, saving (lying.js) }
   pose(s, dt, dist = 0) {
     // Far or unseen characters refresh their bones less often; position and hit zones still move every frame.
     this.owed = (this.owed || 0) + dt; const lazy = Soldier.lazy, every = this.rag || !this.zones.length ? 1 : this.seen === false ? 3 + lazy : dist > 16 ? 2 + (lazy >> 1) : dist > 7.5 && lazy ? 2 : 1;
-    if ((this.tick = (this.tick || 0) + 1) % every) { const d = s.feet.clone().sub(this.group.position); this.group.position.copy(s.feet); for (const z of this.zones) { z.a.add(d); z.b.add(d); } this.head.add(d); return; }
+    if ((this.tick = (this.tick || 0) + 1) % every && this.owed < .13) return this.follow(s.feet.x, s.feet.y, s.feet.z); // (but when pictures are very late, once for each picture)
     dt = Math.min(.1, this.owed); this.owed = 0; use(this.kit);
     this.rag = null; this.shadow.visible = true; this.group.position.copy(s.feet); this.group.rotation.y = s.yaw;
     const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw), f = -s.vel.x * sy - s.vel.z * cy, l = -s.vel.x * cy + s.vel.z * sy; // forward / left speed
@@ -194,7 +200,7 @@ export class Soldier extends Rig {
     w.s.copy(w.pos);
   }
   fall(dt) {
-    const g = this.rag; if (!g || g.age > 2.2) return; use(this.kit); g.acc = Math.min(.05, g.acc + dt); g.age += dt; const P = Object.values(g.p);
+    const g = this.rag; if (!g || g.age > 2.2) return; use(this.kit); g.acc = Math.min(.25, g.acc + dt); g.age += dt; const P = Object.values(g.p);
     while (g.acc >= 1 / 60) {
       g.acc -= 1 / 60; for (const q of P) { const v = q.x.clone().sub(q.o).multiplyScalar(.985); q.o.copy(q.x); q.x.add(v); q.x.y -= 9.8 / 3600; if (Math.abs(q.x.x - q.o.x) + Math.abs(q.x.z - q.o.z) > .02) q.f = g.floorAt(q.x, q.f); }
       for (let i = 0; i < 7; i++) { for (const { a, b, d, min } of g.L) { const e = b.x.clone().sub(a.x), len = e.length() || 1e-4; if (min && len >= min) continue; e.multiplyScalar((len - (min || d)) / len * .5); a.x.add(e); b.x.sub(e); }

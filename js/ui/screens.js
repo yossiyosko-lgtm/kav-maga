@@ -8,6 +8,8 @@ import { kit, take, armsFor, pistols, roleIdOf } from '../core/kit.js';
 import { weaponBench } from '../game/models.js';
 import { CAST, isCast } from '../game/cast.js';
 import { on } from '../core/bus.js';
+import { hands, canTouch, canInstall } from './touch.js';
+import { arrange } from './arrange.js';
 
 const ui = document.getElementById('ui'); let api, bench;
 export const init = a => { api = a; };
@@ -24,7 +26,7 @@ export function menu() {
   show('menu', el('nav', { className: 'menu' }, el('h1', { className: 'logo' }, 'קו מגע'),
     el('div', { className: 'links' }, btn('משחק ברשת', lobby), btn('מול בוטים', setup), btn('ציוד ושדרוגים', loadout), btn('דמויות', () => people()), btn('מפות', maps), btn('הגדרות', options))),
     el('p', { className: 'equipped' }, `${settings.name} יוצא עם ${gun('primary')} ו${gun('secondary')}. דמות: ${(CAST[settings.character] ?? CAST.soldier).name}. מפה: ${api.mapName()}`),
-    matchMedia('(hover:none) and (pointer:coarse)').matches && el('p', { className: 'note bad' }, 'המשחק דורש מקלדת ועכבר, ולכן צריך לשחק ממחשב.'));
+    canInstall() && el('p', { className: 'tip' }, 'למסך מלא: כפתור השיתוף של Safari, ואז ״הוספה למסך הבית״.'));
 }
 // Online room: everyone who enters is in the same room. The first one in chooses the settings and when to start.
 export function lobby() {
@@ -53,7 +55,7 @@ function setup() {
   const brief = el('p', { className: 'brief' }), upd = () => { brief.textContent = MODES[settings.mode].brief; }; upd();
   page('setup', 'לקרב', choices('מצב משחק', 'mode', Object.entries(MODES).map(([k, m]) => [k, m.name]), upd), brief,
     choices('גודל קבוצה', 'bots', [2, 4, 6].map(n => [n, `${n} נגד ${n}`])), choices('רמת הבוטים', 'difficulty', [['easy', 'קלה'], ['normal', 'רגילה'], ['hard', 'קשה']]),
-    el('p', { className: 'note' }, `מפה: ${api.mapName()}. המשחק הזה רץ על המחשב הזה בלבד. לשחק עם אחרים: משחק ברשת.`), btn('התחל קרב', api.start, 'go'));
+    el('p', { className: 'note' }, `מפה: ${api.mapName()}. המשחק הזה רץ על ${hands() ? 'המכשיר' : 'המחשב'} הזה בלבד. לשחק עם אחרים: משחק ברשת.`), btn('התחל קרב', api.start, 'go'));
 }
 // Weapons and their upgrades. Everything is saved right away and stays between matches.
 const STATS = [['נזק', w => w.dmg * w.pellets, 1, v => Math.round(v), 140], ['קצב אש', w => w.rpm, 1, v => Math.round(v), 900], ['טווח', w => w.range, 1, v => Math.round(v) + ' מ׳', 245], ['דיוק בכיוון', w => 1 / (w.adsSpread + .004), 1, null, 236], ['יציבות', w => 1 / w.recoil, 1, null, 155],
@@ -83,7 +85,7 @@ function loadout(back) {
 // Characters. Whoever is picked stands on the map beside the panel and shows his movements (Stand in js/game/cast.js draws him).
 const CLIPS = [['Idle', 'עמידה'], ['Walk', 'הליכה'], ['Run', 'ריצה'], ['Talk', 'דיבור'], ['Wave', 'נפנוף'], ['Aim', 'כיוון נשק']];
 function people(back = menu) {
-  const { show: on } = api, state = el('p', { className: 'note', role: 'status' }), list = el('div', { className: 'choices cast' }), moves = el('div', { className: 'choices' }), own = () => isCast(on.id); let drag = false;
+  const { show: on } = api, state = el('p', { className: 'note', role: 'status' }), list = el('div', { className: 'choices cast' }), moves = el('div', { className: 'choices' }), own = () => isCast(on.id); let drag = null;
   const clip = c => { on.clip = c; on.from++; draw(); };
   const draw = () => {
     list.replaceChildren(...Object.entries(CAST).map(([id, c]) => el('button', { type: 'button', ariaPressed: String(id === on.id), onclick: () => { on.id = id; set('character', id); on.clip = 'Idle'; draw(); if (isCast(id)) wait(); list.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); } }, el('strong', {}, c.name), el('small', {}, c.about))));
@@ -91,7 +93,7 @@ function people(back = menu) {
   };
   const wait = async () => { state.textContent = 'טוען את הדמות…'; await api.gather(); state.textContent = on.missing && own() ? 'הדמות לא נטענה. בדקו את החיבור לאינטרנט ובחרו אותה שוב. עד אז תופיעו כלוחם רגיל.' : ''; };
   on.id = isCast(settings.character) ? settings.character : 'soldier'; on.clip = 'Idle'; draw();
-  show('cast', el('div', { className: 'turn', onpointerdown: e => { drag = true; e.currentTarget.setPointerCapture(e.pointerId); }, onpointerup: () => { drag = false; }, onpointercancel: () => { drag = false; }, onpointermove: e => { if (drag) api.turn(e.movementX * .009); } }),
+  show('cast', el('div', { className: 'turn', onpointerdown: e => { drag = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); }, onpointerup: () => { drag = null; }, onpointercancel: () => { drag = null; }, onpointermove: e => { if (drag === null) return; api.turn((e.clientX - drag) * .009); drag = e.clientX; } }),
     el('section', { className: 'page' }, el('header', {}, el('h1', {}, 'דמויות'), btn('חזרה', () => back(), 'quiet')), list, el('fieldset', {}, el('legend', {}, 'תנועות'), moves), state, el('p', { className: 'note' }, 'הבחירה נשמרת, וכך יראו אתכם השחקנים האחרים ברשת. גוררים את הדמות כדי לסובב אותה.')));
   if (own()) wait();
 }
@@ -107,15 +109,18 @@ function maps() {
   const take = async get => { tell(false, 'קורא את הקבצים…'); try { files = await get(await import('../game/mapfiles.js')); const l = files.list, top = l.filter(f => /\.(gltf|glb|fbx|obj|dae)$/i.test(f.path)).sort((a, b) => b.size - a.size)[0].path.split('/'); name = (top.length > 1 && /^(scene|model|untitled|source)\./i.test(top.at(-1)) ? top[0] : top.at(-1).replace(/\.[^.]+$/, '')).slice(0, 40); touched = false; await load(); } catch (e) { console.error(e); tell(true, e.message + '.'); } };
   const pick = (text, o) => el('label', { className: 'pick' }, text, el('input', { type: 'file', ...o, onchange: e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) take(m => m.fromList(l)); } }));
   const drop = el('div', { className: 'drop', ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove('over'); }, ondrop: e => { e.preventDefault(); drop.classList.remove('over'); const got = { items: [...e.dataTransfer.items].map(i => { const x = i.webkitGetAsEntry?.(); return { webkitGetAsEntry: () => x }; }), files: [...e.dataTransfer.files] }; take(m => m.fromDrop(got)); } },
-    el('strong', {}, 'גררו לכאן את המפה'), el('span', {}, 'תיקייה שלמה, קובץ ZIP או כמה קבצים יחד: glTF, GLB, FBX, OBJ, DAE'), el('div', { className: 'row' }, pick('בחירת תיקייה', { webkitdirectory: true }), pick('בחירת קבצים', { multiple: true, accept: '.zip,.glb,.gltf,.bin,.fbx,.obj,.mtl,.dae,image/*,.tga,.dds,.ktx2,.tif' })));
+    el('strong', {}, hands() ? 'מפה משלכם' : 'גררו לכאן את המפה'), el('span', {}, (hands() ? 'קובץ ZIP' : 'תיקייה שלמה, קובץ ZIP') + ' או כמה קבצים יחד: glTF, GLB, FBX, OBJ, DAE'), el('div', { className: 'row' }, !hands() && pick('בחירת תיקייה', { webkitdirectory: true }), pick('בחירת קבצים', { multiple: true, accept: '.zip,.glb,.gltf,.bin,.fbx,.obj,.mtl,.dae,image/*,.tga,.dds,.ktx2,.tif' })));
   draw(); page('maps', 'מפות', list, drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (פי כמה להגדיל. 0.01 כשהמפה נבנתה בסנטימטרים)'), scale, again), msg);
 }
+// The same for fingers
+const FINGERS = [['צד שמאל', 'גוררים כדי לזוז. דחיפה עד הסוף קדימה: ריצה'], ['צד ימין', 'גוררים כדי להסתכל. גם מכפתורי הירי והכיוון'], ['ירי', 'לחיצה, או החזקה לירי רצוף'], ['כוונת', 'נגיעה מכוונת, ונגיעה נוספת מחזירה'], ['חץ למטה', 'ישיבה, ונגיעה נוספת כדי לקום. בריצה: גלישה'], ['חץ למעלה', 'קפיצה וטיפוס על מכשולים'], ['רימון, עשן', 'מחזיקים, גוררים כדי לכוון, ומשחררים כדי לזרוק'], ['כוונת עם רימון ביד', 'ביטול הזריקה'], ['צלב', 'חבישה: ממלאת את כל החיים'], ['כוכב', 'היכולת של התפקיד, כשהיא מלאה'], ['חצים מעוגלים', 'הצצה בנטייה לצדדים'], ['להציל', 'מופיע לחובש ליד חבר פצוע. מחזיקים עד הסוף'], ['לוחם עם פלוס', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['דגל', 'שליחת הלוחמים למקום שמכוונים אליו'], ['שלושה קווים', 'טבלת ניקוד']];
 function controls() {
+  if (hands()) return el('dl', { className: 'keys' }, ...FINGERS.flatMap(([k, t]) => [el('dt', {}, k), el('dd', {}, t)]));
   return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'ישיבה, ולחיצה נוספת כדי לקום. בריצה: גלישה, ובסופה קמים'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F לחוץ', 'חובש: הצלת חבר פצוע לידך'], ['F', 'בחינת הנשק'], ['B', 'היכולת של התפקיד, כשהיא מוכנה'], ['פצועים', 'WASD: זחילה. רווח לחוץ: ויתור'], ['Y', 'נפנוף לשלום, בדמות של אריה'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['5', 'הפגזה, אחרי 7 חיסולים ברצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 }
-const optionBody = () => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
-  slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),
-  choices('איכות גרפיקה', 'quality', [['low', 'נמוכה'], ['mid', 'בינונית'], ['high', 'גבוהה']]), choices('חדות התמונה', 'sharp', [['auto', 'לפי המחשב'], ['full', 'מלאה'], ['light', 'חסכונית']]), choices('תנועת עכבר', 'raw', [[true, 'ישירה מהעכבר'], [false, 'לפי Windows']]), choices('תנודת מצלמה', 'shake', [[1, 'מלאה'], [.5, 'עדינה'], [0, 'כבויה']]), choices('צבע אויב', 'enemyColor', [['red', 'אדום'], ['yellow', 'צהוב'], ['magenta', 'מג׳נטה']]), el('h2', {}, 'מקשים'), controls()];
-function options() { page('options', 'הגדרות', ...optionBody()); }
-export function pause() { show('pause', el('section', { className: 'page' }, el('header', {}, el('h1', {}, api.room.match ? 'תפריט' : 'הפסקה')), api.room.match && el('p', {}, 'המשחק ברשת ממשיך לרוץ בזמן שהתפריט פתוח.'), el('div', { className: 'row' }, btn('המשך', api.resume, 'go'), btn('צא מהקרב', api.quit, 'quiet')), ...optionBody())); }
+const optionBody = back => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
+  hands() ? slider('רגישות מגע', 'touchSens', .3, 2.5, .05, v => v.toFixed(2)) : slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), hands() && slider('גודל הכפתורים', 'touchSize', .75, 1.3, .05, v => Math.round(v * 100) + '%'), hands() && el('div', { className: 'row' }, btn('סידור הכפתורים', () => arrange(show, back), 'quiet')), hands() && choices('ירי אוטומטי כשהכוונת על אויב', 'autoFire', [[false, 'כבוי'], [true, 'פועל']]), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),
+  choices('איכות גרפיקה', 'quality', [['low', 'נמוכה'], ['mid', 'בינונית'], ['high', 'גבוהה']]), choices('חדות התמונה', 'sharp', [['auto', hands() ? 'לפי המכשיר' : 'לפי המחשב'], ['full', 'מלאה'], ['light', 'חסכונית']]), !hands() && choices('תנועת עכבר', 'raw', [[true, 'ישירה מהעכבר'], [false, 'לפי Windows']]), canTouch() && choices('כפתורים על המסך', 'touch', [['auto', 'לבד, בטלפון ובטאבלט'], ['on', 'תמיד'], ['off', 'אף פעם']]), choices('תנודת מצלמה', 'shake', [[1, 'מלאה'], [.5, 'עדינה'], [0, 'כבויה']]), choices('צבע אויב', 'enemyColor', [['red', 'אדום'], ['yellow', 'צהוב'], ['magenta', 'מג׳נטה']]), el('h2', {}, hands() ? 'כפתורים' : 'מקשים'), controls()].filter(Boolean);
+function options() { page('options', 'הגדרות', ...optionBody(options)); }
+export function pause() { show('pause', el('section', { className: 'page' }, el('header', {}, el('h1', {}, api.room.match ? 'תפריט' : 'הפסקה')), api.room.match && el('p', {}, 'המשחק ברשת ממשיך לרוץ בזמן שהתפריט פתוח.'), el('div', { className: 'row' }, btn('המשך', api.resume, 'go'), btn('צא מהקרב', api.quit, 'quiet')), ...optionBody(pause))); }
 export function end(s, winner) { show('end', el('section', { className: 'result ' + (winner ? (winner === s.me.team ? 'ally' : 'foe') : '') }, el('h1', {}, !winner ? 'תיקו' : winner === s.me.team ? 'ניצחון' : 'הפסד'), scoreboard(s), el('div', { className: 'row' }, s.online ? btn('חזרה לחדר', api.toLobby, 'go') : btn('קרב נוסף', api.start, 'go'), btn('לתפריט', api.quit, 'quiet')))); }

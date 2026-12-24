@@ -138,7 +138,7 @@ export class Match extends Simulation {
   add(id, name, team, bot, mine = false, n = ++this.count) {
     const p = { n, id, name, remote: !bot && !mine, src: {}, buf: [], life: 0, down: 0, saving: null, saveProgress: 0, low: 0, slot: 0, pitch: 0, respawn: 0, guns: [], team, bot, kills: 0, deaths: 0, score: 0, vel: V(), hp: HEALTH, armor: 0, kits: 0, frag: 0, smoke: 0, heal: 0, yaw: 0, alive: false, cap: this.world.capsule(this.world.spawns[team][0]), seenUntil: 0, hurtAt: -9, shield: 0 };
     if (mine) { this.me = p; this.prepareMe(); }
-    else { const id = squadWeapon(this.players,team); p.guns = [this.gun([id])]; p.body = new Soldier(team === this.team ? 0x2f8fe0 : 0xe0341c, weaponModel(id, null, true), { team: p.team, seed: p.n }); p.body.phase = this.random(); p.body.t = this.random() * 9; p.body.group.visible = false; this.root.add(p.body.group); }
+    else { const id = squadWeapon(this.players,team,list => this.pick(list)); p.guns = [this.gun([id])]; p.body = new Soldier(team === this.team ? 0x2f8fe0 : 0xe0341c, weaponModel(id, null, true), { team: p.team, seed: p.n }); p.body.phase = this.random(); p.body.t = this.random() * 9; p.body.group.visible = false; this.root.add(p.body.group); }
     this.players.push(p); return p;
   }
   // lean: -1 (left) to 1 (right)
@@ -153,7 +153,7 @@ export class Match extends Simulation {
   // Start a life
   place(p, at, yaw, guns, life) {
     resetRescue(p);
-    p.cap = this.world.capsule(at); p.life = life; p.buf = []; p.lean = 0; p.eager = p.falling = false; p.slot = 0; p.guns = guns.map(this.gun); assignRole(p); p.vel.set(0, 0, 0); p.hp = HEALTH; p.armor = 0; p.kits = p.bot ? 1 : KITS; p.frag = p.smoke = 1; p.heal = 0; p.boss = null; p.alive = true; p.killer = null; p.hurtAt = -9; p.shield = this.now + 1.2; p.ground = true; p.yaw = yaw; if (p.body) p.body.group.visible = true;
+    p.cap = this.world.capsule(at); p.life = life; p.buf = []; p.lean = p.unposed = 0; p.eager = p.falling = false; p.slot = 0; p.guns = guns.map(this.gun); assignRole(p); p.vel.set(0, 0, 0); p.hp = HEALTH; p.armor = 0; p.kits = p.bot ? 1 : KITS; p.frag = p.smoke = 1; p.heal = 0; p.boss = null; p.alive = true; p.killer = null; p.hurtAt = -9; p.shield = this.now + 1.2; p.ground = true; p.yaw = yaw; if (p.body) p.body.group.visible = true;
     if (p.bot) this.bots.reset(p); this.hold(p); if (!p.bot) p.streak = 0;
     if (p === this.me) { p.pitch = 0; p.streak = 0; p.low = p.slide = p.climb = p.stepUp = p.block = p.tired = p.fear = p.pushUp = p.pushSide = p.pace = 0; p.lungs = 1; p.mantle = p.cover = p.arm = null; this.squad = { kind: '', men: [] }; this.watching = null; this.equip(0, true); }
   }
@@ -164,10 +164,11 @@ export class Match extends Simulation {
   eject(w) { const cam = this.world.camera, right = V(1, 0, 0).applyQuaternion(cam.quaternion), at = this.vm.port(); this.fx.casing(at, right.multiplyScalar(1.5 + Math.random()).add(V(Math.random() - .5, 1.6 + Math.random() * .8, Math.random() - .5)).add(this.me.vel), this.me.cap.start.y - .34, w.shell ? 0xb02a20 : 0xe0b050, w.shell ? 2.1 : w.slot === 2 ? .8 : 1); }
   size(id) { return WEAPONS[id].mag; }
 
-  update(dt, input) { this.clock.advance(dt, input, this.tick); }
+  // each: what must follow every step, however many of them one picture has to make up
+  update(dt, input, each) { this.clock.advance(dt, input, (d, i) => { this.tick(d, i); each?.(this.me); }); }
   tick(dt, input) {
     if (this.phase === 'ended') return;
-    this.now += dt;
+    this.now += dt; const seen = !this.clock.more; // several steps in one picture (a slow phone): bodies are bent, fall and are looked for once, in the step that is seen. p.unposed is the time each has waited for it
     if (this.phase === 'countdown' && !this.client) { this.countdown -= dt; if (this.countdown <= 0) { this.phase = 'live'; emit('start'); } }
     const live = this.phase === 'live';
     if (live && !this.client && !this.pause) this.time = Math.max(0, this.time - dt);
@@ -177,22 +178,22 @@ export class Match extends Simulation {
     this.updateMe(dt, input, live);
     this.net?.predicted?.(this.me);
     for (const p of this.players) {
-      if (p.hidden) continue;
-      if (!p.alive) { p.respawn -= dt; if (p.body?.rag) { p.body.fall(dt); p.body.detail(p.body.drop.pos.distanceTo(this.world.camera.position)); } if (!this.client && !this.mode.rounds && (p.respawn <= 0 || (p.eager && CHOOSE - p.respawn > EARLY))) this.spawn(p); }
+      if (p.hidden) continue; if (p.body) p.unposed = (p.unposed || 0) + dt;
+      if (!p.alive) { p.respawn -= dt; if (seen && p.body?.rag) { p.body.fall(p.unposed); p.body.detail(p.body.drop.pos.distanceTo(this.world.camera.position)); } if (!this.client && !this.mode.rounds && (p.respawn <= 0 || (p.eager && CHOOSE - p.respawn > EARLY))) this.spawn(p); }
       else if (p.body && (this.client || p.remote)) { net.puppet(this, p, dt); if (p.remote && !this.client) this.heard(p, dt); }
       else if (p.bot && live) { if (p.down) this.move(p,V(),0,dt,false); else this.bots.update(p, dt); }
       if (p.alive && !p.down && !this.client && this.now - p.hurtAt > REST) p.hp = Math.max(p.hp, Math.min(Math.ceil(p.hp / PART) * PART, p.hp + MEND * dt)); // the broken part heals, a lost one needs a bandage
-      if (p.body && p.alive) this.poseBot(p, dt);
+      if (p.body && p.alive) { this.stance(p, dt); if (seen) this.poseBot(p, p.unposed); else p.body.follow(p.cap.start.x, p.cap.start.y - .35, p.cap.start.z); } // where they can be hit and seen moves in every step
     }
     if (live && !this.client) this.updateFlags(dt);
     if (live && !this.client && this.mode.rounds) this.roundStep(dt); if (this.phase === 'ended') return;
     this.drops.update(dt); this.gear.update(dt);
-    this.fx.update(dt, this.world.camera);
-    const cam = this.world.camera; cam.updateMatrixWorld(); this.frustum ??= new THREE.Frustum(); this.frustum.setFromProjectionMatrix((this.frustumMatrix ??= new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const p of this.players) if (p.body && !p.hidden) p.body.cull(this.frustum, this.root, this.world, dt); const visibleBodies = this.visibleBodies ??= [];
+    this.fx.update(dt, this.world.camera); if (seen) {
+    const cam = this.world.camera; cam.updateMatrixWorld(); this.frustum ??= new THREE.Frustum(); this.frustum.setFromProjectionMatrix((this.frustumMatrix ??= new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const p of this.players) if (p.body && !p.hidden) { p.body.cull(this.frustum, this.root, this.world, p.unposed); p.unposed = 0; } const visibleBodies = this.visibleBodies ??= [];
     visibleBodies.length = 0;
     for (const player of this.players) if (player.body && !player.hidden) visibleBodies.push(player.body);
-    this.world.people = visibleBodies;
-    if (this.net && this.now > this.tagAt) { this.tagAt = this.now + .1; for (const p of this.players) p.tag = !p.hidden && !p.bot && p !== this.me && p.alive && (p.team === this.me.team || (this.eye(p).distanceTo(cam.position) < 70 && this.seen(cam.position, this.eye(p)))); } // an enemy's name shows only while he is in plain view
+    this.world.people = visibleBodies; }
+    if (this.net && this.now > this.tagAt) { this.tagAt = this.now + .1; for (const p of this.players) p.tag = !p.hidden && !p.bot && p !== this.me && p.alive && (p.team === this.me.team || (this.eye(p).distanceTo(this.world.camera.position) < 70 && this.seen(this.world.camera.position, this.eye(p)))); } // an enemy's name shows only while he is in plain view
     if (live && !this.client && !this.mode.rounds && (this.time <= 0 || this.scores.a >= this.mode.limit || this.scores.b >= this.mode.limit)) {
       this.finish(this.scores.a === this.scores.b ? null : this.scores.a > this.scores.b ? 'a' : 'b');
     }
@@ -310,14 +311,19 @@ export class Match extends Simulation {
     ({by,weapon,head}=this.killCredit(p,by,weapon,head));
     if (!this.client) { this.net?.all({ t: 'kill', v: p.n, b: by?.n, w: weapon, h: head, d: vec(dir), at: at && vec(at), dm: Math.round(dmg) }); this.drops.add(p); }
     this.scoreKill(p, by, weapon, head);
-    if (p.body) p.body.die(p.vel, dir.clone().multiplyScalar(clamp(dmg / 22, 1, 3.4)).add(V(0, .25, 0)), at, (q, l) => this.floorAt(q, l));
+    if (p.body) { p.unposed = 0; p.body.die(p.vel, dir.clone().multiplyScalar(clamp(dmg / 22, 1, 3.4)).add(V(0, .25, 0)), at, (q, l) => this.floorAt(q, l)); }
 
     emit('kill', { by: by && { name: by.name, team: by.team, me: by === this.me }, victim: { name: p.name, team: p.team, me: p === this.me }, weapon, head });
   }
+  // What others can notice about a bot: how low he is, whether he fights, runs or loads
+  stance(p, dt) {
+    if (this.client || p.remote) return;
+    p.engaged = !!p.foe || p.alert; p.sprint = !p.engaged && p.vel.length() > 5; p.loading = p.reload > 0 || p.heal > 0;
+    if (!p.down) p.low = lerp(p.low, p.crouching && Math.hypot(p.vel.x, p.vel.z) < 3 ? .8 : 0, 1 - Math.exp(-9 * dt));
+  }
   poseBot(p, dt) {
     const dist = p.cap.start.distanceTo(this.world.camera.position), puppet = this.client || p.remote, w = p.guns[p.slot].w;
-    if (!puppet) { p.engaged = !!p.foe || p.alert; p.sprint = !p.engaged && p.vel.length() > 5; p.loading = p.reload > 0 || p.heal > 0; }
-    if (!puppet && !p.down) p.low = lerp(p.low, p.crouching && Math.hypot(p.vel.x, p.vel.z) < 3 ? .8 : 0, 1 - Math.exp(-9 * dt)); const steps = p.body.steps;
+    const steps = p.body.steps;
     p.body.detail(dist * this.world.camera.fov / settings.fov); if (puppet || this.phase !== 'live') this.measureBarrel(p);
     // Each actor owns its pose input; cast members can retain it between frames.
     const state = p.poseInput ??= {feet:V()};
