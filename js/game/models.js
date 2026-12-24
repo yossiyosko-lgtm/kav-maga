@@ -8,7 +8,8 @@ import { lit } from './light.js';
 import { picks } from '../core/attachments.js';
 
 // colour, metalness, roughness
-const MAT = { steel: [0x2c3337, .85, .34], black: [0x14181a, .4, .5], alloy: [0x3a4549, .65, .42], poly: [0x1c2123, 0, .72], tan: [0x6f5735, 0, .66], wood: [0x6b3a1b, 0, .42], brass: [0xc9973f, .95, .25], red: [0x9c2018, 0, .45], glass: [0x122a38, .9, .08], white: [0xe8eee6, 0, .5] };
+const MAT = { steel: [0x2c3337, .85, .34], black: [0x14181a, .4, .5], alloy: [0x3a4549, .65, .42], poly: [0x1c2123, 0, .72], tan: [0x6f5735, 0, .66], wood: [0x6b3a1b, 0, .42], brass: [0xc9973f, .95, .25], red: [0x9c2018, 0, .45], glass: [0x122a38, .9, .08], white: [0xe8eee6, 0, .5],
+  matte: [0x34393c, .35, .52], park: [0x373e42, .6, .46], syn: [0x2b3033, 0, .58], alu: [0x5a6063, .7, .5], lamin: [0x5a2b13, 0, .4], leath: [0x3a2a1e, 0, .7] };
 // Metalness and roughness come from the vertices; a little noise breaks up flat surfaces.
 function paint() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: .8 });
@@ -45,9 +46,9 @@ class Kit {
     for (let i = 0; i < n; i++) { const bevel = edges && Math.abs(nor.getX(i)) > .3 && Math.abs(nor.getX(i)) < .9, k = bevel ? 1.7 : 1; col.set([c.r * k, c.g * k, c.b * k], i * 3); surf.set([metal, bevel ? rough * .8 : rough], i * 2); } // worn edges catch the light
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('surf', new THREE.BufferAttribute(surf, 2)); g.tag = this.tag ?? (part === 'mag' ? 'mag' : null); this.parts[part].push(g); return this;
   }
-  // Side outline [[z, y], ...] cut from a plate w thick, with bevelled edges
-  cut(part, mat, pts, w, x = 0) {
-    const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), b = Math.min(.0035, w * .22), g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 });
+  // Side outline [[z, y], ...] cut from a plate w thick, with bevelled edges and perhaps holes
+  cut(part, mat, pts, w, x = 0, holes = []) {
+    const flat = l => l.map(([z, y]) => new THREE.Vector2(z, y)), s = new THREE.Shape(flat(pts)); for (const h of holes) s.holes.push(new THREE.Path(flat(h))); const b = Math.min(.0035, w * .22), g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 });
     g.translate(0, 0, b - w / 2); g.rotateY(-Math.PI / 2); g.translate(x, 0, 0); return this.add(part, mat, g, true);
   }
   box(part, mat, w, h, d, x, y, z, rx = 0) { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return this.add(part, mat, g); }
@@ -121,7 +122,7 @@ const MAKE = {
     k.guard(.03, .115, -.042, -.074); k.rod('mag', 'red', .0098, -.045, .008, -.052).rod('mag', 'brass', .0102, .006, .02, -.052);
     k.tag = 'fore'; if (p.grip === 'fore') k.cut('bolt', 'black', [[-.4, -.036], [-.28, -.036], [-.31, -.078], [-.345, -.082]], .028); k.tag = null;
     k.tag = 'sight'; let s; if (p.sight === 'dot') { k.rail(-.12, .1, .037); s = reflex(k, .048, .04); } else { k.box('body', 'black', .022, .008, .012, 0, .042, .07); for (const d of [-1, 1]) k.box('body', 'black', .006, .011, .01, d * .0085, .051, .07); k.box('body', 'black', .006, .012, .008, 0, .044, -.64).ball('body', 'brass', .0038, 0, .053, -.64); s = { line: .054 }; } k.tag = null;
-    return { ...s, muzzle: k.as('barrel', () => muzzle(k, p.barrel, .0145, -.66, .02, false)), bore: .02, port: [.03, .014, -.03], slide: .1, pump: true, grip: [0, -.045, .185], fore: [0, p.grip === 'fore' ? -.062 : -.04, -.34], magAt: [0, -.075, -.02], charge: [0, -.04, -.34], butt: .41 };
+    return { ...s, muzzle: k.as('barrel', () => muzzle(k, p.barrel, .0145, -.66, .02, false)), bore: .02, port: [.03, .014, -.03], slide: .1, pump: true, tube: true, grip: [0, -.045, .185], fore: [0, p.grip === 'fore' ? -.062 : -.04, -.34], magAt: [0, -.075, -.02], charge: [0, -.04, -.34], butt: .41 };
   },
   ofek(k, p) {
     k.cut('body', 'tan', [[-.32, -.03], [-.32, .008], [-.29, .018], [.17, .018], [.17, -.036], [.08, -.046], [-.11, -.046], [-.14, -.034]], .054).slots('black', .003, .01, .06, .0262, -.008, [-.27, -.19]).rod('body', 'steel', .021, -.13, .17, .03, 0, .021, 18).rod('body', 'steel', .0165, -.2, -.13, .03, 0, .02); k.as('barrel', () => k.rod('body', 'steel', .0118, -.72, -.2, .03, 0, .015, 16)); for (const z of [-.62, -.52, -.42]) k.ring('body', 'black', .0142, .011, z, z + .012, .03);
@@ -150,7 +151,7 @@ function made(id, p) {
 // A weapon to hold. `simple` joins the bolt to the body (other players). userData: hand positions, muzzle, line of sight and the moving parts.
 export function weaponModel(id, saved, simple = false, material = gunMaterial) {
   const { geo, data } = made(id, picks(id, saved)), g = new THREE.Group(), body = new THREE.Mesh(simple ? geo.arms : geo.body, material), mag = new THREE.Mesh(geo.mag, material), bolt = simple ? null : new THREE.Mesh(geo.bolt, material);
-  g.add(body, mag); if (bolt) g.add(bolt); mag.visible = id !== 'raam'; g.userData = { ...data, id, parts: { body, mag, bolt } };
+  g.add(body, mag); if (bolt) g.add(bolt); mag.visible = !data.tube; g.userData = { ...data, id, parts: { body, mag, bolt } };
   if (data.dot && !simple) { const lens = new THREE.Mesh(new THREE.PlaneGeometry(data.dot.w * 2, data.dot.h * 2), lensMaterial); lens.position.set(0, data.line, data.dot.z); g.add(lens); }
   return g;
 }
@@ -166,19 +167,21 @@ function draw(id, saved, width, height, yaw, pitch, half) {
   r.setScissorTest(false); r.setPixelRatio(1); r.setViewport(0, 0, width, height); if (r.domElement.width !== width || r.domElement.height !== height) r.setSize(width, height, false); cam.left = -size; cam.right = size; cam.top = size * height / width; cam.bottom = -cam.top; cam.updateProjectionMatrix();
   w.position.copy(c).negate(); pivot.clear(); pivot.add(w); pivot.rotation.set(0, yaw, 0); cam.position.set(-3 * Math.cos(pitch), 3 * Math.sin(pitch), 0); cam.lookAt(0, 0, 0); s.add(pivot); r.render(s, cam);
 }
+const SPAN = { ziz: .3, m9: .3, ofek: .72, svd: .72, uzi: .5 }; // half of what the picture shows, in metres
 export function weaponThumbs(ids) {
-  const out = {}; for (const id of ids) { const key = id + Object.values(picks(id, settings.builds[id])); if (!pictures[key]) { draw(id, settings.builds[id], 480, 195, .16, .14, id === 'ziz' ? .3 : id === 'ofek' ? .72 : .62); pictures[key] = room.r.domElement.toDataURL(); } out[id] = pictures[key]; } return out;
+  const out = {}; for (const id of ids) { const key = id + Object.values(picks(id, settings.builds[id])); if (!pictures[key]) { draw(id, settings.builds[id], 480, 195, .16, .14, SPAN[id] ?? .62); pictures[key] = room.r.domElement.toDataURL(); } out[id] = pictures[key]; } return out;
 }
 // Pictures for the equipment screen: one upgrade in full colour on a dark weapon. Same scale for all options of a slot.
 const pieces = {}; let shade;
 function piece(id, slot, key) {
   const name = id + slot + key; if (pieces[name]) return pieces[name]; const k = new Kit(); const data = MAKE[id](k, picks(id, { [slot]: key })), want = slot === 'grip' ? (key === 'fore' ? 'fore' : 'stock') : slot;
-  const on = [], off = []; for (const part in k.parts) for (const g of k.parts[part]) if (g.tag === want && !(id === 'raam' && part === 'mag')) on.push(g); else if (!(id === 'raam' && part === 'mag')) off.push(g);
+  const on = [], off = []; for (const part in k.parts) for (const g of k.parts[part]) if (part === 'mag' && data.tube) g.dispose(); else if (g.tag === want) on.push(g); else off.push(g);
   const box = new THREE.Box3(); for (const g of on) { g.computeBoundingBox(); if (key !== 'iron' || g.boundingBox.min.z > 0) box.union(g.boundingBox); } // iron sights: look at the rear one
   const geo = mergeGeometries(on), rest = mergeGeometries(off); [...on, ...off].forEach(g => g.dispose()); const c = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()); let half = Math.max(d.y, d.z) * .5 + .03;
   if (slot === 'barrel') { half = .17; c.set(0, data.bore, made(id, picks(id)).data.muzzle - .02); }    // same frame for all barrels, so the length shows
   return pieces[name] = { geo, rest, c, half: Math.max(half, .075) };
 }
+const MAKE_TUBE = id => made(id, picks(id)).data.tube;
 const FROM = { sight: [0, .09, 0], barrel: [0, 0, -.13], mag: [0, -.13, .02], grip: [0, 0, .13] };
 // One canvas over the whole page draws the weapon in `stage` and every picture in `tiles()` ([{ el, slot, key }]). Only parts on screen are drawn. Stops when it leaves the page.
 export function weaponBench(stage, getId, tiles) {
@@ -195,7 +198,7 @@ export function weaponBench(stage, getId, tiles) {
     const id = getId(), gun = weaponModel(id, settings.builds[id], false, mat), box = new THREE.Box3().setFromObject(gun), size = box.getSize(new THREE.Vector3()), b = stage.getBoundingClientRect(); gun.position.copy(box.getCenter(new THREE.Vector3())).negate(); pivot.clear(); pivot.add(gun); view(stage, Math.max(size.z * .54, size.y * .62 * b.width / b.height), yaw + Math.sin(clock * .7) * .3, pitch);
     const list = tiles(), half = {}; for (const t of list) half[t.slot] = Math.max(half[t.slot] ?? 0, piece(id, t.slot, t.key).half); // magazines share one scale, so a big one looks big
     list.forEach((t, i) => { // comes off the weapon, turns a little, and clicks back into place
-      const p = piece(id, t.slot, t.key), u = (clock / 4 + i * .29) % 1, away = still ? 0 : THREE.MathUtils.smoothstep(u, .5, .66) * (1 - THREE.MathUtils.smoothstep(u, .84, .93)), from = t.slot === 'grip' && t.key === 'fore' ? [0, -.09, 0] : id === 'raam' && t.slot === 'mag' ? FROM.barrel : FROM[t.slot], reach = away * p.half / .12 * .6;
+      const p = piece(id, t.slot, t.key), u = (clock / 4 + i * .29) % 1, away = still ? 0 : THREE.MathUtils.smoothstep(u, .5, .66) * (1 - THREE.MathUtils.smoothstep(u, .84, .93)), from = t.slot === 'grip' && t.key === 'fore' ? [0, -.09, 0] : t.slot === 'mag' && MAKE_TUBE(id) ? FROM.barrel : FROM[t.slot], reach = away * p.half / .12 * .6;
       const on = new THREE.Mesh(p.geo, mat), off = new THREE.Mesh(p.rest, shade), size = t.slot === 'mag' ? half.mag : p.half; off.position.copy(p.c).negate(); on.position.copy(off.position).add(new THREE.Vector3(...from).multiplyScalar(reach)); pivot.clear(); pivot.add(on, off); view(t.el, size * 1.15, .35 + Math.sin(clock * .9 + i) * .28, .2);
     });
     requestAnimationFrame(loop);

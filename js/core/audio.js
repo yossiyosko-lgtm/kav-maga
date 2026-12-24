@@ -1,6 +1,6 @@
 import { settings } from './settings.js';
-const clips='shaham tzira raam ofek ziz quiet explosion swap magOut magIn bolt empty pin bounce ammo pump reload step slide smoke bandage whiz hurt hit headshot kill ready'.split(' ');
-const aliases={shot:'shaham',heavy:'explosion'};
+const clips='shaham tzira raam ofek ziz quiet explosion swap magOut magIn bolt empty pin bounce ammo pump reload step slide smoke bandage whiz hurt hit headshot kill ready heartbeat revive'.split(' ');
+const aliases={m16:'shaham',uzi:'tzira',m1014:'raam',svd:'ofek',m9:'ziz',shot:'shaham',heavy:'explosion'};
 let ctx, bus, ready;
 const buffers=new Map();
 export const context=()=>ctx;

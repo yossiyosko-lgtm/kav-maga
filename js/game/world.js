@@ -4,21 +4,24 @@ import { Capsule } from 'three/addons/math/Capsule.js';
 import { settings } from '../core/settings.js';
 import { HAZE, U, Moving, bakeAir, bakeSun, makeSky } from './light.js';
 import { buildRange } from './range.js';
-import { depthOnly, mapMaterial, paintSurfaces } from './surface.js';
+import { buildTown, layTown } from './town.js';
+import { depthOnly, mapMaterial, paintSurfaces, dropStale } from './surface.js';
 import { Solid, SEE, SOFT } from './solid.js';
 import { openPack } from './mappack.js';
 import { source } from './maplib.js';
 import { seeded } from '../sim/clock.js';
-import { Nav } from './nav.js';
+import { Nav } from '../sim/nav.js';
 import { Soldier } from './soldier.js';
+import { Picture } from './picture.js';
 
-const DOWN = new THREE.Vector3(0, -1, 0);
-// What a slow graphics card gives up, the least visible first: sharpness of the picture, how often the shadows of people are drawn (every n-th frame, 0 = never), relief of the walls.
-const STEPS = [[1, 1, 0], [.92, 2, 0], [.84, 2, 0], [.84, 2, 1], [.74, 3, 1], [.64, 0, 1], [.52, 0, 1]];
+const DOWN = new THREE.Vector3(0, -1, 0), spot = new THREE.Vector3(); // `spot` is used again by every call of hidden()
+// What a slow graphics card gives up, the least visible first: how much of the screen's width and height is really worked out (picture.js sharpens the rest),
+// how often the shadows of people are drawn (every n-th frame, 0 = never), relief of the walls.
+const STEPS = [[1, 1, 0], [.88, 1, 0], [.78, 2, 0], [.69, 2, 0], [.69, 2, 1], [.6, 3, 1], [.52, 0, 1], [.45, 0, 1]], GOAL = 12.5; // milliseconds of the card for one picture that leave room for everything else at 60 pictures a second
 export class World {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' }); this.view = new Picture(this.renderer); // smooth edges are made in the sheet, see picture.js
     this.renderer.shadowMap.enabled = true; this.renderer.debug.checkShaderErrors = location.search.includes('debug'); // asking for errors makes the browser wait for the graphics driver
     this.renderer.shadowMap.autoUpdate = false; // render() decides when
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.3;
@@ -41,42 +44,56 @@ export class World {
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
-    const q = { low: .7, mid: 1, high: Math.min(devicePixelRatio, 1.75) }[settings.quality] * this.step[0];
-    this.renderer.setPixelRatio(q); this.renderer.setSize(innerWidth, innerHeight, false);
+    this.view.fit(innerWidth, innerHeight, devicePixelRatio); this.view.size(this.part(this.step)); U.uClear.value = Math.max(-.6, Math.log2(this.view.sheet.width / this.canvas.width) * .8); // fewer pixels would also choose coarser pictures for the walls: ask for the finer ones
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   }
   get step() { return STEPS[this.level]; }
+  // Which part of the screen's width and height a step works out, and what that costs the graphics card compared with other steps
+  part([k]) { const { sharp, quality } = settings; return sharp === 'full' ? 1 : Math.min(k, sharp === 'light' ? .6 : 1, Math.sqrt(({ low: 1e6, mid: 2.1e6 }[quality] ?? 1e9) / this.view.area)); }
+  weight(step) { const k = this.part(step); return (.25 + k * k) * (step[2] || settings.quality === 'low' ? .82 : 1); }
   // How much to give up for the graphics card (0 to 6) and for the processor (0 to 2)
   tune(level, thrift = this.thrift) {
     level = Math.max(0, Math.min(STEPS.length - 1, level)); this.thrift = thrift; Soldier.lazy = thrift; if (level === this.level) return; const sharp = this.step[0]; this.level = level; if (this.step[0] !== sharp) this.resize(); this.dress();
   }
-  dress() { const { looks: m, pack } = this.map?.userData ?? {}, lite = !!this.step[2] || settings.quality === 'low'; if (m) m.mesh.material = lite ? m.lite : m.full; pack?.dress(lite); }
+  // ms: time of a whole picture at the present step. Chooses the sharpest step that this computer can hold. A step that held in an earlier match on this screen is better knowledge than a measurement while loading.
+  start(ms) { const now = this.weight(this.step); this.first = ms; let to = 0; while (to < STEPS.length - 1 && 3 + (ms - 3) * this.weight(STEPS[to]) / now > 15) to++; this.pace = null; this.tune(Math.min(to, this.held() ?? to), 0); }
+  held(level) { const key = [this.view.area, settings.quality, settings.sharp, settings.map].join(); try { if (level === undefined) { const [k, v] = JSON.parse(localStorage.getItem('kav-maga-held') ?? '[]'); return k === key && STEPS[v] ? v : undefined; } localStorage.setItem('kav-maga-held', JSON.stringify([key, level])); } catch { /* a private window keeps nothing */ } }
+  dress() { const { looks: m, pack } = this.map?.userData ?? {}, lite = !!this.step[2] || settings.quality === 'low'; if (m) for (const q of m.meshes ?? [m.mesh]) q.material = lite ? m.lite : m.full; pack?.dress(lite); }
   // Keeps the game smooth on slow computers. ms: time since the last picture, own: the part of it that went into thinking (people, bots, display).
   adapt(ms, own) {
-    if (ms > 250) return; const a = this.pace ??= { n: 0, sum: 0, own: 0, hold: 0, wait: 8, last: 0, tries: 0 }; a.n++; a.sum += ms; a.own += own; if (a.n < 45 && a.sum < 1100) return; const mean = a.sum / a.n, busy = a.own / a.n, now = performance.now() / 1000; a.n = a.sum = a.own = 0;
+    if (ms > 250) return; const a = this.pace ??= { all: [], own: 0, sum: 0, hold: 0, wait: 6, last: 0, tries: 0, ripe: 0 }; a.all.push(ms); a.sum += ms; a.own += own; const n = a.all.length; if (n < 45 && a.sum < 1100) return;
+    const mean = a.sum / n, busy = a.own / n, now = performance.now() / 1000, card = this.view.cost, sorted = a.all.sort((x, y) => x - y); this.speed = { median: sorted[n >> 1], p95: sorted[Math.floor(n * .95)], card, busy }; a.all = []; a.sum = a.own = 0;
+    if (card && mean < 19.5 && now - (a.last || (a.last = now)) > 20 && a.kept !== this.level) this.held(a.kept = this.level);
+    const down = to => { if (now - (a.up ?? -99) < 8) a.wait = Math.min(120, a.wait * 2); a.last = now; a.ripe = 0; this.tune(to); };
     if (mean > 19.5 && now > a.hold) {
-      if (busy > 6 && this.thrift < 2) this.tune(this.level, this.thrift + 1);
-      else if (a.tries >= 2 && mean > a.first * .93) { a.tries = 0; if (this.thrift < 2) this.tune(this.level, 2); else { this.tune(0); a.hold = now + 60; } } // the graphics card is not what slows it down (a 30 Hz screen, a busy processor)
-      else if (this.level < STEPS.length - 1) { if (!a.tries) a.first = mean; a.tries++; if (now - a.up < 6) a.wait = Math.min(120, a.wait * 2); a.last = now; this.tune(this.level + (mean > 28 ? 2 : 1)); }
-    } else if (mean < 17.6) { a.tries = 0; if (this.level > 0 && now - a.last > a.wait) { a.up = a.last = now; this.tune(this.level - 1); } }
+      a.ripe = 0; if (busy > 6 && this.thrift < 2) this.tune(this.level, this.thrift + 1);
+      else if (card) { if (card > GOAL + 1.5 && this.level < STEPS.length - 1) { let to = this.level + 1; while (to < STEPS.length - 1 && card * this.weight(STEPS[to]) / this.weight(this.step) > GOAL) to++; down(to); } } // the card itself says how much is too much. If it is not to blame (a 30 Hz screen, a busy processor), the picture stays
+      else if (a.tries >= 2 && mean > a.first * .93) { a.tries = 0; if (this.thrift < 2) this.tune(this.level, 2); else { this.tune(0); a.hold = now + 60; } } // the graphics card is not what slows it down
+      else if (this.level < STEPS.length - 1) { if (!a.tries) a.first = mean; a.tries++; down(this.level + (mean > 28 ? 2 : 1)); }
+    } else if (mean < 17.6) {
+      a.tries = 0; const room = this.level > 0 && now - a.last > a.wait && (!card || card * this.weight(STEPS[this.level - 1]) / this.weight(this.step) < GOAL - .5); a.ripe = room ? a.ripe + 1 : 0; // better only when the card shows room for it, twice in a row: no jumping back and forth
+      if (a.ripe > 1) { a.ripe = 0; a.up = a.last = now; this.tune(this.level - 1); }
+    }
   }
   // def: { builtin: true }, or a map from maplib.js. say(text, 0..1) tells how far it is.
   async load(def, say = () => {}) {
-    let root, solid, pack = null, from = null, tris = 0;
-    if (def.builtin) { root = new THREE.Group(); await paintSurfaces(this.renderer); root.add(buildRange()); root.updateMatrixWorld(true); solid = Solid.from(root); }
+    let root, solid, pack = null, town = null, from = null, tris = 0;
+    if (def.town) { say('בונה את הרובע', .1); const painted = paintSurfaces(this.renderer, true); painted.catch(() => {}); await new Promise(r => setTimeout(r)); const laid = layTown(); /* the graphics driver prepares the painters meanwhile */ say('צובע את הקירות', .3); await painted; town = buildTown(laid); ({ root, solid } = town); root.updateMatrixWorld(true); }
+    else if (def.builtin) { root = new THREE.Group(); await paintSurfaces(this.renderer); root.add(buildRange()); root.updateMatrixWorld(true); solid = Solid.from(root); }
     else { from = await source(def, this.renderer, say); pack = await openPack(from.json, from.get, this.renderer, { say, small: settings.quality === 'low' }); ({ root, solid } = pack); }
     // Commit only after everything succeeded, so a bad file leaves the current map in place.
-    const old = this.map; if (old) { this.scene.remove(old); if (old.userData.pack) old.userData.pack.dispose(); else { old.traverse(o => o.isMesh && o.geometry.dispose()); old.userData.looks.full.dispose(); old.userData.looks.lite.dispose(); } }
+    const old = this.map; if (old) { this.scene.remove(old); if (old.userData.pack) old.userData.pack.dispose(); else { old.traverse(o => o.isMesh && o.geometry.dispose()); const { full, lite, more = [] } = old.userData.looks; for (const m of [full, lite, ...more]) m.dispose(); } } dropStale();
     root.traverse(o => { o.matrixAutoUpdate = false; if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
-    if (def.builtin) { const mesh = root.children[0].children[0], d = new THREE.Mesh(mesh.geometry, depthOnly); d.name = 'depth'; d.renderOrder = -2; d.matrixAutoUpdate = false; mesh.renderOrder = 1; root.add(d); root.userData.looks = { mesh, full: mesh.material, lite: mapMaterial(true) }; } // depth first, people next, and only then the walls that are really seen
-    const land = this.land = pack?.bounds ?? new THREE.Box3().setFromObject(root); this.map = root; this.solid = this.octree = solid; this.scene.add(root); this.dress(); this.opaque = true;
+    if (def.builtin && !town) { const mesh = root.children[0].children[0], d = new THREE.Mesh(mesh.geometry, depthOnly); d.name = 'depth'; d.renderOrder = -2; d.matrixAutoUpdate = false; mesh.renderOrder = 1; root.add(d); root.userData.looks = { mesh, full: mesh.material, lite: mapMaterial(true) }; } // depth first, people next, and only then the walls that are really seen
+    const land = this.land = pack?.bounds ?? town?.bounds ?? new THREE.Box3().setFromObject(root); this.map = root; this.solid = this.octree = solid; this.scene.add(root); this.dress(); this.opaque = true;
     // bounds: what the match knows. On a large map it is centred on the place of the battle, so that everybody comes to life facing it.
     this.bounds = land; const zone = this.zone = pack ? { x: (pack.zone[0] + pack.zone[2]) / 2, y: pack.zone[4], z: (pack.zone[1] + pack.zone[3]) / 2, r: Math.max(pack.zone[2] - pack.zone[0], pack.zone[3] - pack.zone[1]) / 2 } : null; if (zone) { const w = Math.max(land.max.x - zone.x, zone.x - land.min.x), d = Math.max(land.max.z - zone.z, zone.z - land.min.z); this.bounds = new THREE.Box3(new THREE.Vector3(zone.x - w, land.min.y, zone.z - d), new THREE.Vector3(zone.x + w, land.max.y, zone.z + d)); }
     const size = land.getSize(new THREE.Vector3()), r = Math.hypot(size.x, size.z) / 2, S = settings.quality === 'low' ? 2048 : 4096;
     this.scene.fog = new THREE.Fog(HAZE, 6, Math.min(800, r * 4.5 + 40)); this.camera.far = Math.min(1000, r * 5 + 100); this.camera.updateProjectionMatrix(); say('מחשב אור וצל', .97);
     if (pack) { const at = new THREE.Box3(new THREE.Vector3(pack.zone[0] - 15, Math.max(land.min.y, zone.y - 6), pack.zone[1] - 15), new THREE.Vector3(pack.zone[2] + 15, Math.min(land.max.y, zone.y + 14), pack.zone[3] + 15)), air = land.clone(); air.min.y = Math.max(land.min.y, zone.y - 10); bakeSun(this.renderer, root, land, S, r > 110 ? at : null); bakeAir(this.renderer, root, land, air, 380); }
-    else { bakeSun(this.renderer, root, land, S); bakeAir(this.renderer, root, land); }
-    if (pack) { this.nav = pack.nav; this.spots = pack.spots; this.spawns = pack.spawns; this.flags = pack.flags; } else { this.nav = new Nav(this); this.findSpots({ a: [], b: [], flags: {} }); }
+    else { bakeSun(this.renderer, root, land, S); bakeAir(this.renderer, root, land, land, town ? 230 : 160); }
+    if (pack) { this.nav = pack.nav; this.nav.world = this; this.spots = pack.spots; this.spawns = pack.spawns; this.flags = pack.flags; } else if (town) { let at = 0; this.nav = await Nav.slowly(this, { shift: true, cell: .6 }, f => { if (performance.now() - at < 60) return; at = performance.now(); say('מחשב מסלולים לבוטים', .4 + f * .55); return new Promise(r => setTimeout(r)); }); this.findSpots(town.marks); }
+    else { this.nav = new Nav(this); this.findSpots({ a: [], b: [], flags: {} }); }
     this.shootMinimap(); this.info = { tris: Math.round(pack?.json.tris ?? tris), size: size.toArray().map(n => +n.toFixed(1)), marked: from?.report?.marked ?? false, report: from?.report, keep: from?.keep };
     return this.info;
   }
@@ -85,10 +102,9 @@ export class World {
   clear(a, b) { return this.solid.clear(a, b); }
   // Is a person standing at `at` (feet) completely behind walls? Sixteen places on and around him, half of them in every call: whoever steps out appears at once, and nobody is drawn for nothing.
   hidden(at, yaw, turn) {
-    const { solid, camera: { position: e } } = this, dx = at.x - e.x, dz = at.z - e.z, l = Math.hypot(dx, dz); if (l < 1.5) return false; const rx = dz / l, rz = -dx / l;
-    const open = (x, y, z) => { const a = x - e.x, b = y - e.y, c = z - e.z, d = Math.hypot(a, b, c); return solid.hit(e.x, e.y, e.z, a / d, b / d, c / d, d - .05, true, SEE | SOFT) < 0; };
-    if (open(at.x, at.y + 1.3, at.z) || open(at.x - Math.sin(yaw) * .7, at.y + 1.35, at.z - Math.cos(yaw) * .7)) return false;
-    for (let i = turn & 1; i < 16; i += 2) { const s = ((i * 5 % 16 & 3) - 1.5) * .36, h = .2 + (i >> 2) * .5; if (open(at.x + rx * s, at.y + h, at.z + rz * s)) return false; } return true;
+    const { solid } = this, e = this.camera.position, dx = at.x - e.x, dz = at.z - e.z, l = Math.hypot(dx, dz); if (l < 1.5) return false; const rx = dz / l, rz = -dx / l;
+    spot.x = at.x; spot.y = at.y + 1.3; spot.z = at.z; if (solid.clear(e, spot, SEE | SOFT)) return false; spot.x = at.x - Math.sin(yaw) * .7; spot.y = at.y + 1.35; spot.z = at.z - Math.cos(yaw) * .7; if (solid.clear(e, spot, SEE | SOFT)) return false;
+    for (let i = turn & 1; i < 16; i += 2) { const s = ((i * 5 % 16 & 3) - 1.5) * .36, h = .2 + (i >> 2) * .5; spot.x = at.x + rx * s; spot.y = at.y + h; spot.z = at.z + rz * s; if (solid.clear(e, spot, SEE | SOFT)) return false; } return true;
   }
   // Walkable spots for bots and spawns on the built-in map. Prepared maps bring theirs (mapbake.js).
   // The same places every time, so that a match can be played again exactly.
@@ -122,7 +138,7 @@ export class World {
     cam.position.set((min.x + max.x) / 2, y, (min.z + max.z) / 2); cam.up.set(0, 0, -1); cam.lookAt(cam.position.x, 0, cam.position.z);
     const cv = document.createElement('canvas'); cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k);
     const { near, far } = this.scene.fog; this.scene.fog.near = 1e6; this.scene.fog.far = 2e6; this.sky.visible = this.motes.visible = false;
-    this.renderer.setPixelRatio(1); this.renderer.setSize(cv.width, cv.height, false); this.renderer.render(this.scene, cam);
+    this.view.fit(cv.width, cv.height, 1); this.view.size(1); this.view.draw(this.scene, cam);
     cv.getContext('2d').drawImage(this.canvas, 0, 0, cv.width, cv.height);
     Object.assign(this.scene.fog, { near, far }); this.sky.visible = this.motes.visible = true; this.resize();
     this.minimap = { image: cv, minX: min.x, minZ: min.z, scale: k };
@@ -134,8 +150,9 @@ export class World {
   }
   render() {
     const every = this.step[1], moving = every > 0 && settings.quality !== 'low' && this.people.length > 0; this.moving.on(moving); if (moving && this.beat++ % Math.max(every, this.thrift ? 2 : 1) === 0) { this.moving.aim(this.camera); this.renderer.shadowMap.needsUpdate = true; }
-    this.map?.userData.pack?.aim(this.camera.position, settings.quality === 'high' ? 90 : this.level > 2 ? 34 : 46);
-    this.motes.material.uniforms.t.value = performance.now() / 1000; this.renderer.render(this.scene, this.camera);
+    this.map?.userData.looks?.aim?.(this.camera.position, settings.quality === 'high' ? 60 : this.step[2] ? 26 : 38);
+    this.map?.userData.pack?.aim(this.camera.position, settings.quality === 'high' ? 90 : this.step[2] ? 34 : 46);
+    this.motes.material.uniforms.t.value = performance.now() / 1000; this.view.draw(this.scene, this.camera);
   }
 }
 // Dust in the air around the camera, moved by the shader alone

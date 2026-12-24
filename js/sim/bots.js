@@ -69,10 +69,14 @@ export class Bots {
   hurt(p, by) { const b = p.brain, wait = .12 + this.skill.react * .5; this.tell(p, by, this.rough(p, by.cap.start, .22, .3), .8, wait); b.think = Math.min(b.think, wait + .01); b.hitAt = this.m.now; if (b.mode === 'hold') b.waitTo = 0; }
   died(p) { const l = this.deaths[p.team]; l.push({ pos: p.cap.start.clone(), t: this.m.now }); if (l.length > 6) l.shift(); for (const q of this.m.players) q.brain?.mem.delete(p); this.intel.a.delete(p); this.intel.b.delete(p); for (const q of this.m.players) if (q.brain) q.brain.news = q.brain.news.filter(n => n.foe !== p); }
   // What p can see of q right now: null, or which parts are in the open and how far from the middle of the view.
+  sightOrigin = V();
+  sightHead = V();
+  sightBody = V();
   sees(p, q) {
-    const { m } = this, e = m.eye(p), head = m.eye(q), d = flat(e, head); if (d > 90) return null;
+    const { m } = this, e = m.eye(p,undefined,this.sightOrigin), head = m.eye(q,undefined,this.sightHead), d = flat(e, head); if (d > 90) return null;
     const off = Math.abs(wrap(yawTo(e, head) - p.yaw)); if (off > SIDE || Math.abs(Math.atan2(head.y - .3 - e.y, d) - p.pitch) > TALL) return null; if (m.gear.blocked(e, head)) return null;
-    const body = q.cap.start.clone().add(V(0, .45 - (q.low || 0) * .3, 0)), h = m.world.clear(e, head), b = m.world.clear(e, body); return h || b ? { head: h, body: b, off, d } : null;
+    const body = this.sightBody.copy(q.cap.start); body.y += .45 - (q.low || 0) * .3;
+    const h = m.world.clear(e, head), b = m.world.clear(e, body); return h || b ? { head: h, body: b, off, d } : null;
   }
   look(p, gap) {
     const { m, skill } = this, b = p.brain; let best = null, score = 1e9; b.odd = null;
@@ -84,7 +88,7 @@ export class Bots {
       const rate = clamp(1.6 - d / 45, .3, 1.4) * edge * (v.head && v.body ? 1 : .6) * (q.low > .5 && !moving ? .6 : 1) * (m.now - k.t < 3 ? 2 : 1) * (firing ? 1.6 : 1);
       k.aware = Math.min(1, k.aware + gap / skill.react * rate); if (k.aware < 1) { if (k.aware > .3) b.odd = q.cap.start.clone(); continue; }   // noticed something: turn and check
       k.pos.copy(q.cap.start); k.t = m.now; k.sure = 1; const told = this.intel[p.team].get(q); if (!told || m.now - told.t > 1.5) this.intel[p.team].set(q, { pos: q.cap.start.clone().add(V(this.rnd(-2, 2), 0, this.rnd(-2, 2))), t: m.now, since: told && m.now - told.t < 4 ? told.since : m.now }); // a call-out now and then, not a live position
-      const s = d - (q === p.foe ? 7 : 0) - (Math.abs(wrap(yawTo(q.cap.start, p.cap.start) - q.yaw)) < .25 ? 5 : 0); if (s < score) { score = s; best = q; }
+      const s = d + (q.down ? 18 : 0) - (q === p.foe ? 7 : 0) - (Math.abs(wrap(yawTo(q.cap.start, p.cap.start) - q.yaw)) < .25 ? 5 : 0); if (s < score) { score = s; best = q; }
     }
     return best;
   }
@@ -104,13 +108,35 @@ export class Bots {
   // --- decisions ---
   update(p, dt) {
     const { m, skill } = this, b = p.brain, w = p.guns[0].w, g = p.guns[0]; b.think -= dt;
+    if (p.role === 'medic') {
+      const threat = p.foe?.alive && !p.foe.down && b.vis && flat(p.cap.start,p.foe.cap.start) < 5;
+      const patient = !threat && !b.cook && m.rescueTarget(p);
+      const held = patient && !m.players.some(q =>
+        q !== p && q.team === p.team && q.saving === patient.n);
+      if (p.saving != null && !held) p.crouching = false;
+      if (m.updateRescue(p,held,dt)) {
+        p.heal = p.reload = 0;
+        p.crouching = true;
+        p.foe = null;
+        b.path = b.way = null;
+        b.think = 0;
+        // Close the last metre while treating, without delaying a time-critical rescue.
+        const toward = patient.cap.start.clone().sub(p.cap.start).setY(0);
+        const gap = toward.length();
+        const pace = gap > 1.05 ? Math.min(1.5, (gap-1.02)*6) : 0;
+        m.move(p,toward.normalize(),pace,dt,false);
+        if (p.alive) m.measureBarrel(p);
+        if (p.saving == null) { p.crouching = false; b.mode = 'go'; }
+        return;
+      }
+    }
     if (b.think <= 0 && this.wentAt !== m.now) { /* one new route per frame at most, the next bot thinks a frame later */ const gap = this.rnd(.12, .2); b.think = gap; this.decide(p, gap); }
     const foe = p.foe?.alive ? p.foe : null; if (foe) b.seen += dt;
     if (p.heal > 0) { p.heal -= dt; if (p.heal <= 0) { p.heal = 0; p.kits--; p.hp = HEALTH; b.think = 0; } }
     if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) { p.reload = 0; const n = Math.min(w.mag - g.mag, g.reserve); g.mag += n; g.reserve -= n; if (!g.mag) g.mag = Math.ceil(w.mag / 2); } } // out of everything: half a magazine, so a bot is never helpless
     if (foe && m.now - b.visAt > .05) { b.vis = this.sees(p, foe); b.visAt = m.now; } else if (!foe) b.vis = null;
     // where to walk
-    const here = p.cap.start; let wish = V(), speed = 0;
+    const here = p.cap.start; let wish = (b.moveWish ??= V()).set(0,0,0), speed = 0;
     if (b.path) {
       if (!b.way || (flat(here, b.way) < .45 && Math.abs(here.y - .37 - b.way.y) < 1)) this.advance(p); // a drop counts only after landing
       // No closer to the next point for a while (fell off some stairs, for example): plan again from here.
@@ -123,22 +149,44 @@ export class Bots {
       if (node >= 0 && !this.nav.open(node, wish.x, wish.z, 1.2)) { b.side *= -1; b.sideAt = m.now + this.rnd(.4, .9); wish.set(Math.cos(y) * b.side, 0, -Math.sin(y) * b.side); if (!this.nav.open(node, wish.x, wish.z, .7)) wish.set(0, 0, 0); }
       speed = p.crouching ? 0 : 3.4;
     }
-    for (const q of m.players) if (q !== p && q.alive && q.team === p.team) { const d = flat(here, q.cap.start); if (d < 1.1 && d > .01) { wish.x += (here.x - q.cap.start.x) / d * .7; wish.z += (here.z - q.cap.start.z) / d * .7; if (!speed) speed = 1.6; } }
+    for (let j = 0; j < m.players.length; j++) {
+      const q = m.players[j];
+      if (q === p || !q.alive || q.team !== p.team) continue;
+      const d = flat(here, q.cap.start);
+      if (d < 1.1 && d > .01) {
+        wish.x += (here.x - q.cap.start.x) / d * .7;
+        wish.z += (here.z - q.cap.start.z) / d * .7;
+        if (!speed) speed = 1.6;
+      }
+    }
     if (wish.lengthSq() > 1) wish.normalize(); if (p.heal > 0) speed = Math.min(speed, 2.2);
     // stuck: hop, then plan again around the spot
     if (speed > 2 && b.path) { if (Math.hypot(p.vel.x, p.vel.z) < speed * .3) b.still += dt; else b.still = Math.max(0, b.still - dt * 2); if (b.still > .45) { b.still = 0; b.stuck++; b.jump = true; b.avoid = { x: here.x + wish.x * .5, z: here.z + wish.z * .5, t: m.now }; if (b.stuck > 1) { b.stuck = 0; b.path = null; b.mode = 'go'; b.goal = null; b.think = 0; } } }
     // lean around a corner instead of stepping out, when that is enough to see the place
     if (m.now > (b.leanAt ?? 0)) { b.leanAt = m.now + this.rnd(.2, .35); b.lean = 0; const at = foe ? m.eye(foe) : b.know?.clone(); if (at && speed < 3.6 && p.ground && !p.reload && Math.abs(wrap(yawTo(here, at) - p.yaw)) < .7) { if (!foe) at.y += 1; if (!m.world.clear(m.eye(p, 0), at)) for (const s of [b.side, -b.side]) { const l = room(m.world, m.eye(p, 0), p.yaw, s); if (Math.abs(l) > .5 && m.world.clear(m.eye(p, l), at)) { b.lean = l; break; } } } }
     p.lean = (p.lean || 0) + ((b.lean || 0) - (p.lean || 0)) * (1 - Math.exp(-8 * dt)); if (b.lean && !b.path) speed = 0;
+    // Use the last step's obstruction to move off a corner without retracing every ray.
+    if (foe && b.vis && p.block > .6 && b.node >= 0 && !b.cook) {
+      const x = Math.sin(p.yaw), z = Math.cos(p.yaw);
+      for (const [dx,dz] of [[x,z],[z*b.side,-x*b.side],[-z*b.side,x*b.side]]) {
+        if (!this.nav.open(b.node,dx,dz,.7)) continue;
+        wish.set(dx,0,dz);
+        speed = 3;
+        break;
+      }
+    }
     const jump = b.jump && p.ground; if (jump) b.jump = false; m.move(p, wish, speed, dt, jump); if (!p.alive) return;
     if (speed > 5.5 && this.m.random() < dt * 2) this.noise(p, 9);
     this.aim(p, foe, dt, w);
-    if (foe) this.shoot(p, foe, dt, w, g);
+    m.measureBarrel(p);
+    if (foe && m.canShoot(p)) this.shoot(p, foe, dt, w, g);
   }
+  aimEye = V();
+  aimTarget = V();
   aim(p, foe, dt, w) {
-    const { m, skill } = this, b = p.brain, e = m.eye(p); let yaw, pitch = 0, rate = skill.turn;
+    const { m, skill } = this, b = p.brain, e = m.eye(p,undefined,this.aimEye); let yaw, pitch = 0, rate = skill.turn;
     if (foe) {
-      let t = m.eye(foe); if (b.vis) { t.y -= b.vis.head && (b.high || !b.vis.body) ? .02 : .4; t.addScaledVector(foe.vel, -skill.lag); b.mark = t.clone(); } else t = (b.mark ?? b.mem.get(foe).pos).clone(); // out of sight: keep aiming where it was last seen
+      let t; if (b.vis) { t = m.eye(foe,undefined,this.aimTarget); t.y -= b.vis.head && (b.high || !b.vis.body) ? .02 : .4; t.addScaledVector(foe.vel, -skill.lag); (b.mark ??= V()).copy(t); } else t = b.mark ?? b.mem.get(foe).pos; // out of sight: keep aiming where it was last seen
       const amp = skill.err * (1 + Math.min(1.2, p.vel.length() * .09)) * (p.low > .5 ? .8 : 1) + skill.wild * Math.exp(-b.seen / skill.settle);
       if (m.now > b.errAt) { b.errAt = m.now + this.rnd(.14, .34); b.tx = this.bell() * amp; b.ty = this.bell() * amp * .8; }
       const k = 1 - Math.exp(-9 * dt); b.ex += (b.tx - b.ex) * k; b.ey += (b.ty - b.ey) * k;
@@ -159,7 +207,7 @@ export class Bots {
     if (!b.vis || !(b.vis = this.sees(p, foe))) return; b.visAt = m.now;                       // no shot at anyone who is not in view this very moment
     if (b.true > .07 + .5 / Math.max(1, d) || m.now < foe.shield) return;
     if (b.burst <= 0) b.burst = Math.round(d < 9 ? this.rnd(7, 13) : d < 24 ? this.rnd(4, 7) : this.rnd(2, 4));
-    g.mag--; b.burst--; b.next = m.now + 60 / w.rpm + (b.burst <= 0 ? skill.rest * this.rnd(.7, 1.4) * (d < 9 ? .5 : 1) : 0); p.seenUntil = m.now + 1.5; p.shield = 0; b.high = this.m.random() < skill.head ? true : this.m.random() < .3 ? false : b.high;
+    g.mag--; b.burst--; b.next = m.now + 60 / w.rpm + (b.burst <= 0 ? skill.rest * this.rnd(.7, 1.4) * (d < 9 ? .5 : 1) : 0); p.seenUntil = Math.max(p.seenUntil,m.now + 1.5); p.shield = 0; b.high = this.m.random() < skill.head ? true : this.m.random() < .3 ? false : b.high;
     const e = m.eye(p), r = Math.sqrt(this.m.random()) * (w.adsSpread * 1.5 + .003), a = this.m.random() * 6.283, y = p.yaw + Math.cos(a) * r, x = p.pitch + Math.sin(a) * r, dir = V(-Math.sin(y) * Math.cos(x), Math.sin(x), -Math.cos(y) * Math.cos(x));
     const h = m.shoot(p, e, dir, w);
     for (let i = 1; i < w.pellets; i++) {
@@ -177,6 +225,25 @@ export class Bots {
     const k = foe ? { foe, pos: foe.cap.start, t: now } : this.threat(p); b.know = k && now - k.t < 6 ? k.pos : null; p.alert = !!foe || (k && now - k.t < 4 && flat(here, k.pos) < 32); b.watch = k && (now - k.t < 5) && flat(here, k.pos) < 38 ? (foe ? k.pos : this.peek(p, k.pos)) : null; if (!foe && b.odd) { b.watch = b.odd; b.glanceTo = 0; }
     if (foe && p.heal > 0) p.heal = 0; if (p.heal > 0) return; const boss = this.boss(p);
     if (this.dodge(p)) return; if (b.cook && this.cook(p)) return;
+    if (p.role === 'medic' && !boss && (!foe || foe.down || flat(here,foe.cap.start) > 8)) {
+      let casualty = null, best = 25;
+      for (const q of m.players) {
+        if (!q.alive || q.team !== p.team || !(q.down > 2.5)) continue;
+        const distance = here.distanceTo(q.cap.start);
+        if (distance > best || !m.medicCanReach(p,q,q.down)) continue;
+        if (m.players.some(r => r !== p && r.saving === q.n)) continue;
+        casualty = q;
+        best = distance;
+      }
+      if (casualty) {
+        const goal = m.feet(casualty);
+        if (b.mode !== 'rescue' || !b.path || !b.goal || flat(b.goal,goal) > 1) this.go(p,goal);
+        b.mode = 'rescue';
+        p.crouching = false;
+        return;
+      }
+    }
+    if (b.mode === 'rescue') { b.mode = 'go'; b.goal = b.path = b.way = null; p.crouching = false; }
     if (!foe && !p.reload && g.reserve && g.mag < w.mag * (p.alert ? .35 : .8)) p.reload = w.reload;
     const smart = this.m.random() < skill.wits, weak = p.hp < (.28 + (1 - b.nerve) * .34) * HEALTH, hurt = p.kits > 0 && p.hp < HEALTH * .62, dry = p.reload > .5 || g.mag === 0;
     if (b.mode === 'cover') {
@@ -295,11 +362,17 @@ export class Bots {
   // --- walking ---
   go(p, to, flank = null) {
     const { nav, m } = this, b = p.brain; b.node = nav.at(m.feet(p)); const end = nav.at(to, 5), here = p.cap.start; b.goal = to.clone();
-    const bad = this.deaths[p.team].filter(d => m.now - d.t < 14).map(d => d.pos), s = b.seed, lx = flank ? flank.x - here.x : 0, lz = flank ? flank.z - here.z : 0, len = Math.hypot(lx, lz) || 1;
+    const recent = this.deaths[p.team], bad = this.routeHazards ??= [];
+    bad.length = 0;
+    for (let i=0; i<recent.length; i++) if (m.now - recent[i].t < 14) bad.push(recent[i].pos);
+    const s = b.seed, lx = flank ? flank.x - here.x : 0, lz = flank ? flank.z - here.z : 0, len = Math.hypot(lx, lz) || 1;
     const path = nav.path(b.node, end, i => {
       const x = nav.x[i], z = nav.z[i]; let c = .35 + .35 * Math.sin(x * .16 + s) * Math.cos(z * .16 + s * 2);          // every bot likes slightly different routes
       if (b.avoid && m.now - b.avoid.t < 12 && Math.hypot(b.avoid.x - x, b.avoid.z - z) < 1) c += 6;                // got stuck there a moment ago
-      for (const q of bad) if (Math.abs(q.x - x) < 5 && Math.abs(q.z - z) < 5) c += .8;
+      for (let j=0; j<bad.length; j++) {
+        const q=bad[j];
+        if (Math.abs(q.x - x) < 5 && Math.abs(q.z - z) < 5) c += .8;
+      }
       if (flank) { const t = ((x - here.x) * lx + (z - here.z) * lz) / len, off = Math.abs((x - here.x) * lz - (z - here.z) * lx) / len; if (t > 3 && t < len - 4 && off < 9) c += 2.6 * (1 - off / 9); } // stay off the line he is watching
       return c;
     });

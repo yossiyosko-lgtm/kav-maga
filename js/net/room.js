@@ -3,17 +3,19 @@
 import { emit, on } from '../core/bus.js';
 import { settings } from '../core/settings.js';
 import { MODES } from '../core/rules.js';
-import { cleanLoad } from './sync.js';
+import { cleanLoad, current, downNews, hands } from './sync.js';
 import * as relay from './relay.js';
 import { isCast } from '../game/cast.js';
 export const RATE = 30; // news per second
-const VERSION = 5, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
+const VERSION = 6, MAX = 16, SILENT = 9000, LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm';
 const tag = (new URLSearchParams(location.search).get('room') ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24); // ?room=name is a separate room
 let NAME = `kav-maga-v${VERSION}-${tag || 'open'}`; const wait = ms => new Promise(r => setTimeout(r, ms));
 // Servers that tell a computer its public address, needed for a direct line between two homes
 const ICE = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
 let Peer, gate = null, run = 0, me = null, link = null, ticks = 0, resume = null, resumeAt = 0;
-export const room = { state: 'off', host: false, id: null, people: [], opts: { mode: 'tdm', size: 4, difficulty: 'normal' }, live: false, note: '', via: '', ping: 0, match: null, begin: null, over: null, tag };
+export const room = { state: 'off', host: false, id: null, people: [], opts: { mode: 'tdm', size: 4, difficulty: 'normal' }, live: false, note: '', via: '', ping: 0, match: null, begin: null, over: null, tag, supportsDown: true, capture: input => room.match && hands(room.match, input) };
+// What happens to the wounded in the host's match, told to everybody
+const tell = (type, news) => on(type, p => { if (room.host && room.match?.players.includes(p)) all(news(p)); }); tell('down', downNews); tell('revive', p => ({ t: 'up', n: p.n })); tell('ability', p => ({ t: 'gift', n: p.n }));
 const changed = () => emit('room', room), say = (state, note = '') => { room.state = state; room.note = note; changed(); };
 const load = () => ({ primary: settings.primary, secondary: settings.secondary, builds: { [settings.primary]: settings.builds[settings.primary], [settings.secondary]: settings.builds[settings.secondary] } });
 const cleanLook = id => isCast(String(id)) ? String(id) : 'soldier'; // which character a player chose. Old pages do not know this field and show an ordinary soldier.
@@ -73,7 +75,7 @@ function fromGuest(c, m) {
     const id = String(m.id ?? '').replace(/[^a-z0-9]/g, '').slice(0, 12); if (id.length < 6 || id === room.id) return c.close(); const old = room.people.find(q => q.id === id); if (old) { old.conn.close(); gone(old.conn); }
     let name = cleanName(m.name), i = 2; const base = name.slice(0, 11); while (room.people.some(q => q.name === name)) name = `${base} ${i++}`;
     c.person = { id, name, conn: c, load: cleanLoad(m.load), look: cleanLook(m.look) }; room.people.push(c.person); c.send({ t: 'hi' }); lobby();
-    if (room.match) { room.match.enter(c.person); c.send(room.match.briefing()); }
+    if (room.match) { room.match.enter(c.person); c.send(room.match.briefing()); for (const m of current(room.match)) c.send(m); }
   } else if (m.t === 'load' && c.person) { c.person.load = cleanLoad(m.load); room.match?.fromPlayer(c.person.id, { t: 'load', load: c.person.load }); if (m.look !== undefined && cleanLook(m.look) !== c.person.look) { c.person.look = cleanLook(m.look); lobby(); } }
   else if (m.t === 'act') { const now = performance.now(); if (!c.person || now - (c.person.acted ?? -9999) < 1500) return; c.person.acted = now; greet(c.person.id); }
   else if (c.person) room.match?.fromPlayer(c.person.id, m);

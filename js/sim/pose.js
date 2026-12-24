@@ -2,6 +2,8 @@
 // Keep the joint equations in sync with Soldier.pose when the character changes.
 import * as THREE from 'three';
 import { supportShoulder, fitSupportWrist } from '../sim/support-hand.js';
+import { liftOff, lowered } from '../sim/reach.js';
+import { ground } from './lying.js';
 import { rest, reloadPose } from '../game/weaponanim.js';
 // One pose takes hundreds of vectors that live for a moment. V, Q and clone() hand them out from a ring and use them again, so the browser has no garbage to clean in the middle of a fight.
 // Whatever has to stay longer than one calculation goes through keep().
@@ -58,7 +60,7 @@ const bones = {"hips": [null, 0.0, 0.95584, -0.06205000000000001],
   "footR": ["llegR", -0.04579500000000003, -0.43781499999999995, -0.011834999999999998],
   "toeR": ["footR", -0.013514999999999971, -0.045277500000000165, 0.14265250000000002]};
 export function makePose(joints = null) {
-const REST = {}, OVER = {}, LEN = {}, HAND = {};
+const REST = {}, OVER = {}, LEN = {}, HAND = {}, KIT = { REST, LEN, HAND };
 for (const [name, [parent,x,y,z]] of Object.entries(bones)) {
   OVER[name] = parent;
   REST[name] = keep(V(x,y,z));
@@ -133,12 +135,16 @@ return class Pose {
     this.set('clavL', this.supportGrip ? supportShoulder(this.R.chest) : this.R.chest); this.set('clavR', this.R.chest);
     const w = this.weapon.userData, r = this.ready, down = clamp(1 - Math.abs(r) * (r > 0 ? 1 : 0), 0, 1);
     const pocket = V(-.105, 1.445 + .055 * Math.max(0, this.ready) - (joints ? .058 : 0), joints ? .103 : .115).sub(REST.chest).applyQuaternion(this.R.chest).add(this.P.chest);
-    const aim = euler(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, down * .35 + (r < 0 ? -r * .45 : 0), this.ln * .2); // muzzle lowered when nobody is around
-    const fwd = V(0, 0, 1).applyQuaternion(aim); this.weapon.position.copy(pocket).addScaledVector(fwd, w.butt - this.kick * .035).add(V(0, -.02 - down * .05, 0)); this.weapon.quaternion.copy(aim).multiply(Q().setFromAxisAngle(Y, Math.PI));
+    // a corner or a window sill beside the weapon, or leaning left: it comes from the right shoulder to under the eye (reach.js)
+    this.snug = damp(this.snug ?? 0, s.block < 0 ? 1 : 0, s.block < 0 ? 30 : 5, dt); pocket.x += .13 * Math.max(this.snug, -this.ln); pocket.y += .07 * this.snug;
+    // muzzle lowered when nobody is around, and further down when a wall is in its way (reach.js): then the butt is pulled in as well
+    this.tuck = damp(this.tuck ?? 0, Math.max(0, s.block || 0), s.block > (this.tuck ?? 0) ? 60 : 9, dt); const near = smoothstep(this.tuck, 0, .12); if (near) pocket.z = lerp(pocket.z, Math.min(pocket.z, .07), near);
+    const aim = euler(lowered(-s.pitch + down * .55 + (r < 0 ? -r * .1 : 0) - this.kick * .025, this.tuck, near), (down * .35 + (r < 0 ? -r * .45 : 0)) * (1 - near * .5), this.ln * .2);
+    const fwd = V(0, 0, 1).applyQuaternion(aim); this.weapon.position.copy(pocket).addScaledVector(fwd, w.butt - this.kick * .035).add(V(0, -.02 - down * .05, 0)); if (s.ground) this.weapon.position.addScaledVector(fwd, -liftOff(w.id, this.weapon.position.y, fwd.y)); this.weapon.quaternion.copy(aim).multiply(Q().setFromAxisAngle(Y, Math.PI));
     const act = s.reload ? reloadPose(w, s.reload, s.empty) : rest(w);
     // left arm swings a grenade
-    if (s.toss < 1 && !s.reload) { const t = s.toss, on = Math.min(1, t * 7) * Math.min(1, (1 - t) * 4), k = Math.min(1, Math.max(0, t - .15) * 2.6), to = [-.28 + .1 * k, .32 - .12 * k, .3 - .85 * k]; act.l = act.l.map((v, i) => v + (to[i] - v) * on); act.lk = on; }
-    this.tilt = damp(this.tilt ?? 0, act.tilt, 12, dt); this.weapon.quaternion.multiply(euler(this.tilt * .25, this.tilt * .25, -this.tilt * .3)); this.hands(this.weapon, act); this.measure();
+    if (s.toss < 1 && !s.reload) { const t = s.toss, on = Math.min(1, t * 7) * Math.min(1, (1 - t) * 4), k = Math.min(1, Math.max(0, t - .15) * 2.6), to = [-.28 + .1 * k, (.32 - .12 * k) * (1 - near * .9), .3 - .85 * k]; act.l = act.l.map((v, i) => v + (to[i] - v) * on); act.lk = on; }
+    this.tilt = damp(this.tilt ?? 0, act.tilt * (1 - near * .8), 12, dt); this.weapon.quaternion.multiply(euler(this.tilt * .25, this.tilt * .25, -this.tilt * .3)); this.hands(this.weapon, act); ground(this, KIT, s, dt); this.measure();
   }
   leg(side, hip, knee, foot, pole) {
     const mk = (a, b, n, c) => { const d = b.clone().sub(a).normalize(), rest = REST[c].clone().sub(REST[n]).normalize(); this.set(n, ortho(d, pole).multiply(ortho(rest, V(0, 0, 1)).invert())); };

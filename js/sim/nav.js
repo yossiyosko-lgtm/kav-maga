@@ -13,6 +13,8 @@ export class Nav {
   // The same work in small bites, for a page that must go on answering. shift: a cell whose middle is blocked may use another spot in it, so a coarse grid still passes through doors.
   static async slowly(world, o, tell) { const nav = new Nav(); for (const f of nav.build(world, o)) await tell(f); return nav; }
   *build(world, { cell, shift = false }) {
+    this.world = world;
+    this.shift = shift;
     const { min, max } = world.bounds, w = max.x - min.x, d = max.z - min.z;
     const s = this.s = cell ?? Math.max(.6, Math.sqrt(w * d / 26000)); this.x0 = min.x; this.z0 = min.z; this.nx = Math.ceil(w / s); this.nz = Math.ceil(d / s);
     this.first = new Int32Array(this.nx * this.nz + 1);
@@ -62,9 +64,11 @@ export class Nav {
   save(zone) {
     const { n: N } = this, level = new Uint8Array(N * 8).fill(255), at = (i, k) => (this.cz[i] + DZ[k]) * this.nx + this.cx[i] + DX[k]; for (let i = 0; i < N; i++) for (let k = 0; k < 8; k++) { const v = this.link[i * 8 + k]; if (v >= 0) level[i * 8 + k] = v - this.first[at(i, k)]; }
     const many = new Uint8Array(this.nx * this.nz); for (let c = 0; c < many.length; c++) many[c] = this.first[c + 1] - this.first[c]; const off = (a, c, o) => Int8Array.from(a, (v, i) => Math.round((v - (o + (c[i] + .5) * this.s)) / this.s * 200)), main = Uint8Array.from(this.area, (a, i) => a !== this.main ? 0 : !zone || (this.x[i] > zone[0] && this.x[i] < zone[2] && this.z[i] > zone[1] && this.z[i] < zone[3]) ? 1 : 2);
-    return { about: { n: N, s: this.s, x0: this.x0, z0: this.z0, nx: this.nx, nz: this.nz, size: this.mainSize }, data: { many, y: Float32Array.from(this.y, v => Math.round(v * 512) / 512), dx: off(this.x, this.cx, this.x0), dz: off(this.z, this.cz, this.z0), level, main, edge: this.edge } };
+    return { about: { n: N, shift: this.shift, s: this.s, x0: this.x0, z0: this.z0, nx: this.nx, nz: this.nz, size: this.mainSize }, data: { many, y: Float32Array.from(this.y, v => Math.round(v * 512) / 512), dx: off(this.x, this.cx, this.x0), dz: off(this.z, this.cz, this.z0), level, main, edge: this.edge } };
   }
   restore(world, { about: a, data: d }) {
+    this.world = world;
+    this.shift = a.shift ?? (d.dx.some(Boolean) || d.dz.some(Boolean));
     Object.assign(this, { n: a.n, s: a.s, x0: a.x0, z0: a.z0, nx: a.nx, nz: a.nz, main: 1, outer: 2, mainSize: a.size, y: d.y, edge: d.edge }); const N = a.n, first = this.first = new Int32Array(a.nx * a.nz + 1); this.x = new Float32Array(N); this.z = new Float32Array(N); this.cx = new Int16Array(N); this.cz = new Int16Array(N); this.area = Int32Array.from(d.main); this.link = new Int32Array(N * 8).fill(-1);
     for (let c = 0, i = 0; c < first.length - 1; c++) { first[c] = i; for (let q = 0; q < d.many[c]; q++, i++) { this.cx[i] = c % a.nx; this.cz[i] = c / a.nx | 0; this.x[i] = a.x0 + (this.cx[i] + .5 + d.dx[i] / 200) * a.s; this.z[i] = a.z0 + (this.cz[i] + .5 + d.dz[i] / 200) * a.s; } first[c + 1] = i; }
     for (let i = 0; i < N; i++) for (let k = 0; k < 8; k++) { const l = d.level[i * 8 + k]; if (l !== 255) this.link[i * 8 + k] = first[(this.cz[i] + DZ[k]) * a.nx + this.cx[i] + DX[k]] + l; } this.ready();
@@ -85,10 +89,14 @@ export class Nav {
   // A*. extra(node) adds cost per metre: danger, flanking, variety. eager > 1 looks straight at the goal first: a slightly longer way, found several times faster.
   path(a, b, extra, eager = 1.35) {
     if (a < 0 || b < 0) return null; if (a === b) return [b];
-    const st = ++this.stamp, { g, from, mark, shut, link, x, y, z, run, cost, priced } = this, ids = [a], fs = [0], h = i => { const p = x[i] - x[b], q = z[i] - z[b], r = y[i] - y[b]; return Math.sqrt(p * p + q * q + r * r) * eager; };
+    const st = ++this.stamp, { g, from, mark, shut, link, x, y, z, run, cost, priced } = this, ids = this.heapIds ??= [], fs = this.heapCosts ??= [], h = i => { const p = x[i] - x[b], q = z[i] - z[b], r = y[i] - y[b]; return Math.sqrt(p * p + q * q + r * r) * eager; };
+    // The search heap is private to this Nav. Returned paths remain independent.
+    let size = 1;
+    ids[0] = a;
+    fs[0] = 0;
     g[a] = 0; mark[a] = st; from[a] = -1;
-    while (ids.length) {
-      const u = ids[0], li = ids.pop(), lf = fs.pop(), n = ids.length;
+    while (size) {
+      const u = ids[0], n = --size, li = ids[n], lf = fs[n];
       if (n) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && fs[c + 1] < fs[c]) c++; if (fs[c] >= lf) break; ids[i] = ids[c]; fs[i] = fs[c]; i = c; } ids[i] = li; fs[i] = lf; }
       if (u === b) { const out = []; for (let i = b; i >= 0; i = from[i]) out.push(i); return out.reverse(); }
       if (shut[u] === st) continue; shut[u] = st;
@@ -96,7 +104,7 @@ export class Nav {
         const v = link[u * 8 + k]; if (v < 0 || shut[v] === st) continue;
         if (priced[v] !== st) { priced[v] = st; cost[v] = 1 + this.edge[v] * .06 + (extra ? extra(v) : 0); } const c = g[u] + run[u * 8 + k] * cost[v];
         if (mark[v] === st && c >= g[v]) continue; g[v] = c; mark[v] = st; from[v] = u;
-        let i = ids.length; const f = c + h(v); while (i) { const p = (i - 1) >> 1; if (fs[p] <= f) break; ids[i] = ids[p]; fs[i] = fs[p]; i = p; } ids[i] = v; fs[i] = f;
+        let i = size++; const f = c + h(v); while (i) { const p = (i - 1) >> 1; if (fs[p] <= f) break; ids[i] = ids[p]; fs[i] = fs[p]; i = p; } ids[i] = v; fs[i] = f;
       }
     }
     return null;
@@ -108,7 +116,19 @@ export class Nav {
       const i = Math.floor((this.x[a] + dx * q / n - this.x0) / this.s), j = Math.floor((this.z[a] + dz * q / n - this.z0) / this.s), di = i - this.cx[u], dj = j - this.cz[u]; if (!di && !dj) continue;
       let k = 0; while (k < 8 && (DX[k] !== di || DZ[k] !== dj)) k++; if (k === 8) return false; u = this.link[u * 8 + k]; if (u < 0 || Math.abs(this.y[u] - this.y[a] - (this.y[b] - this.y[a]) * q / n) > .3) return false;
     }
-    return u === b;
+    if (u !== b) return false;
+    // Shifted cell centres can leave a straight shortcut clipping an obstacle.
+    const solid = this.world?.octree;
+    if (!this.shift || !solid) return true;
+    const cap = this.walkProbe ??= new Capsule(V(),V(),.35);
+    const steps = Math.ceil(Math.hypot(dx,dz)/.3);
+    for (let i=1; i<steps; i++) {
+      const t=i/steps, x=this.x[a]+dx*t, y=this.y[a]+(this.y[b]-this.y[a])*t, z=this.z[a]+dz*t;
+      cap.start.set(x,y+.72,z);
+      cap.end.set(x,y+1.42,z);
+      if (solid.capsuleIntersect(cap,true)) return false;
+    }
+    return true;
   }
   // Is there floor a short way from this node in a direction?
   open(a, dx, dz, dist) { let u = a; for (let t = this.s; t <= dist + .01; t += this.s) { const i = Math.floor((this.x[a] + dx * t - this.x0) / this.s), j = Math.floor((this.z[a] + dz * t - this.z0) / this.s), di = i - this.cx[u], dj = j - this.cz[u]; if (!di && !dj) continue; let k = 0; while (k < 8 && (DX[k] !== di || DZ[k] !== dj)) k++; if (k === 8) return false; const v = this.link[u * 8 + k]; if (v < 0 || this.y[u] - this.y[v] > .6) return false; u = v; } return true; }

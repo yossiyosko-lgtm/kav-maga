@@ -5,7 +5,7 @@ import * as hud from './ui/hud.js';
 import * as screens from './ui/screens.js';
 import { on } from './core/bus.js';
 import { settings, set } from './core/settings.js';
-import { unlock } from './core/audio.js';
+import { unlock, play } from './core/audio.js';
 import * as announcer from './core/announcer.js';
 import { weaponThumbs, weaponModel } from './game/models.js';
 import { WEAPONS } from './core/weapons.js';
@@ -17,17 +17,18 @@ import * as cast from './game/cast.js';
 const { room } = online;
 
 const canvas = document.getElementById('view'), loading = document.getElementById('loading'), ltext = document.getElementById('loading-text'), bar = document.getElementById('loading-bar');
-const BUILTIN = { id: 'range', name: 'מתחם הניסוי', builtin: true };
-let world, match = null, paused = false, locks = true, maps = [BUILTIN], current = BUILTIN, shared = BUILTIN, stand = null; // shared: the map of the online room, the one marked online in maps/maps.json
+const BUILTIN = { id: 'range', name: 'מתחם הניסוי', builtin: true }, TOWN = { id: 'town', name: 'הרובע', builtin: true, town: true };
+let world, match = null, paused = false, locks = true, maps = [BUILTIN, TOWN], current = BUILTIN, shared = BUILTIN, stand = null; // shared: the map of the online room, the one marked online in maps/maps.json
 
 // keys: held now. fresh: pressed since the last frame, so even the shortest tap counts. A press that comes a moment too early (reload in the middle of a weapon change) waits in taps
 // until the match can carry it out: hit(k) takes it, want(k, ms) asks without taking, used(k) takes.
 const KEEP = 500; class Taps extends Map { add(k) { this.set(k, performance.now()); } fade() { const old = performance.now() - KEEP; for (const [k, t] of this) if (t < old || !WAITING.has(k)) this.delete(k); } }
 const WAITING = new Set(['KeyR', 'KeyH', 'KeyG', 'KeyT', 'KeyV', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']), keys = new Set(), taps = new Taps(), fresh = new Set();
-const input = { dx: 0, dy: 0, fire: false, aim: false, down: k => keys.has(k) || fresh.has(k), hit: k => taps.delete(k), want: (k, ms = KEEP) => performance.now() - (taps.get(k) ?? -1e9) < ms, used: k => { taps.delete(k); } };
+let sitting = false; // C is not held: one press sits down, the next stands up. A slide uses its press up, so one stands afterwards (see seat)
+const input = { dx: 0, dy: 0, fire: false, aim: false, down: k => k === 'KeyC' ? sitting : keys.has(k) || fresh.has(k), hit: k => taps.delete(k), want: (k, ms = KEEP) => performance.now() - (taps.get(k) ?? -1e9) < ms, used: k => { taps.delete(k); } };
 const playing = () => match && !paused && match.phase !== 'ended';
 const release = () => { keys.clear(); taps.clear(); fresh.clear(); input.fire = input.aim = false; input.dx = input.dy = 0; };
-addEventListener('keydown', e => { if (!playing()) return; if (e.code === 'Escape') return pause(); if (e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); if (!e.repeat) { taps.add(e.code); fresh.add(e.code); } keys.add(e.code); });
+addEventListener('keydown', e => { if (!playing()) return; if (e.code === 'Escape') return pause(); if (e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); if (!e.repeat) { taps.add(e.code); fresh.add(e.code); if (e.code === 'KeyC' && !(sitting = !sitting)) taps.delete('KeyC'); /* standing up is not a slide */ } keys.add(e.code); });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => { if (playing()) pause(); });
 addEventListener('mousemove', e => { if (playing()) { // also without pointer lock: some embedded browsers refuse it
@@ -71,9 +72,18 @@ function applySettings() {
 screens.init({ start: () => start(), resume, quit, goOnline, toLobby, room, startOnline: online.start, setOpt: online.setOpt, loadMap, show, turn: a => { if (stand) stand.yaw += a; }, gather: () => cast.gather(world), maps: () => maps, mapName: () => current.name });
 
 let prev = performance.now(), drawn = prev;
+// Stand up when a slide begins, and in every new life
+const seat = { life: 0, slid: false, check(m) { const slid = m.slide > 0; if (!m.alive || m.life !== this.life || slid && !this.slid) sitting = false; this.life = m.life; this.slid = slid; } };
+// While the player lies wounded: his heart, faster as the time runs out, and the choice of a weapon for the next life
+let pulse = 0;
+function wounded(m, dt) {
+  if ((pulse -= dt) <= 0) { play('heartbeat', .9); pulse = .5 + m.me.down * .05; }
+  m.snapshot.me.choices.forEach((id, i) => { if (input.hit('Digit' + (i + 1))) m.choose(id); });
+}
+on('revive', p => { if (match) play('revive', 1, p === match.me ? {} : { source: p.cap.start, listener: world.camera }); });
 function step(now, draw = true) {
   const began = performance.now(); let left = Math.max(0, Math.min(match?.net ? .4 : .25, (now - prev) / 1000)); prev = now; const dtAll = left;
-  if (match) { cast.dress(match); if (!paused && input.hit('KeyB')) greet(); do { const dt = Math.min(.05, left); left -= dt; if (!paused || match.net) match.update(dt, input); } while (left > .001 && match); if (match && (!paused || match.net)) cast.enliven(match, dtAll); taps.fade(); fresh.clear(); // slow frames are made up in small steps, so the game never runs in slow motion, and an online match never waits for a menu
+  if (match) { cast.dress(match); if (!paused && input.hit('KeyY')) greet(); if (match.me.down > 0) wounded(match, dtAll); do { const dt = Math.min(.05, left); left -= dt; if (!paused || match.net) { match.update(dt, input); if (match) seat.check(match.me); } } while (left > .001 && match); if (match && (!paused || match.net)) cast.enliven(match, dtAll); taps.fade(); fresh.clear(); // slow frames are made up in small steps, so the game never runs in slow motion, and an online match never waits for a menu
     document.body.classList.toggle('loose', !!match?.net && !paused && locks && !document.pointerLockElement);
     if (match && match.phase !== 'ended') { const s = match.snapshot; if (!paused || match.net) announcer.update(s); hud.render(s, world, keys.has('Tab')); } }
   else if (document.body.dataset.screen === 'loadout') return; // that screen covers the map with its own fixed background
@@ -87,9 +97,9 @@ beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && mat
 try {
   world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds', 'shake', 'character'].includes(e.key)) applySettings(); if (e.key === 'quality') cast.gather(world); });
   on('choose', e => match?.choose(e.id));
-  try { maps = [BUILTIN, ...await (await fetch('maps/maps.json', { cache: 'no-cache' })).json()]; } catch (e) { console.warn('maps.json', e); }
+  try { maps = [BUILTIN, TOWN, ...await (await fetch('maps/maps.json', { cache: 'no-cache' })).json()]; } catch (e) { console.warn('maps.json', e); }
   shared = maps.find(m => m.online && m.pack) ?? BUILTIN; const mine = await saved(); if (mine) maps.push(mine);
-  const asked = new URLSearchParams(location.search).get('map') ?? settings.map, wanted = maps.find(m => m.id === asked) ?? BUILTIN; if (wanted === BUILTIN) paintSurfaces(world.renderer).catch(() => {}); // the walls are painted while the soldiers are still on their way
+  const asked = new URLSearchParams(location.search).get('map') ?? settings.map, wanted = maps.find(m => m.id === asked) ?? BUILTIN; if (wanted.builtin) paintSurfaces(world.renderer, !!wanted.town).catch(() => {}); // the walls are painted while the soldiers are still on their way
   ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(e => { if (e.loaded) ltext.textContent = `טוען את הלוחמים… ${(e.loaded / 1048576).toFixed(1)} מגה`; }); weaponThumbs(Object.keys(WEAPONS)); const others = cast.gather(world);
   try { await loadMap(wanted); } catch (e) { console.error(e); await loadMap(BUILTIN, false); }
   loading.hidden = false; ltext.textContent = 'מחמם את המנוע…'; await Promise.race([others, new Promise(r => setTimeout(r, 3000))]); /* on a slow line the extra character arrives later, by himself */ await warm(world, hud); loading.hidden = true;

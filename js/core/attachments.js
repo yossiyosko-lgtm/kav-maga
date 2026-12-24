@@ -24,19 +24,28 @@ const grip = {
   fore: o('ידית קדמית', 'רתיעה חלשה יותר', 'כיוון איטי יותר', { recoil: .72, adsTime: 1.15 }),
   light: o('קת קלה', 'תנועה וכיוון מהירים', 'רתיעה חזקה יותר', { move: 1.05, adsTime: .82, recoil: 1.32 }),
 };
+// Shotguns are loaded shell by shell into a tube
+const tubes = {
+  std: stock('מאגר רגיל', 'מאוזן'), big: o('מאגר ארוך', 'שני פגזים נוספים', 'טעינה ותנועה איטיות', { mag: 1.34, reload: 1.2, move: .98 }), fast: o('מאגר מהיר', 'טעינה מהירה', 'פגז אחד פחות', { mag: .83, reload: .72 }),
+};
+const scopes = {
+  x4: o('טלסקופ ×4', 'מאוזן', '', {}, { optic: 'full' }),
+  x2: o('טלסקופ ×2', 'כיוון מהיר, שדה רחב', 'פחות הגדלה ודיוק', { adsTime: .68, adsSpread: 4 }, { zoom: .5, optic: 'mid' }),
+  x6: o('טלסקופ ×6', 'הגדלה גדולה מאוד', 'כיוון ותנועה איטיים', { adsTime: 1.3, move: .95 }, { zoom: .18, optic: 'full' }),
+};
 const some = (from, ...ids) => Object.fromEntries(ids.map(id => [id, from[id]]));
 export const SLOTS = { sight: 'כוונת', barrel: 'קנה', mag: 'מחסנית', grip: 'קת ואחיזה' };
 // The first option in each slot is the default.
 export const OPTIONS = {
   shaham: { sight, barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip },
   tzira: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip },
-  raam: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'choke'), mag: {
-    std: stock('מאגר רגיל', 'מאוזן'), big: o('מאגר ארוך', 'שני פגזים נוספים', 'טעינה ותנועה איטיות', { mag: 1.34, reload: 1.2, move: .98 }), fast: o('מאגר מהיר', 'טעינה מהירה', 'פגז אחד פחות', { mag: .83, reload: .72 }) }, grip },
-  ofek: { sight: {
-    x4: o('טלסקופ ×4', 'מאוזן', '', {}, { optic: 'full' }),
-    x2: o('טלסקופ ×2', 'כיוון מהיר, שדה רחב', 'פחות הגדלה ודיוק', { adsTime: .68, adsSpread: 4 }, { zoom: .5, optic: 'mid' }),
-    x6: o('טלסקופ ×6', 'הגדלה גדולה מאוד', 'כיוון ותנועה איטיים', { adsTime: 1.3, move: .95 }, { zoom: .18, optic: 'full' }) },
-    barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip: some(grip, 'std', 'light') },
+  raam: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'choke'), mag: tubes, grip },
+  ofek: { sight: scopes, barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip: some(grip, 'std', 'light') },
+  m16: { sight, barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip },
+  uzi: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip },
+  m1014: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'choke'), mag: tubes, grip },
+  svd: { sight: scopes, barrel: some(barrel, 'std', 'long', 'quiet'), mag, grip: some(grip, 'std', 'light') },
+  m9: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'quiet'), mag },
   ziz: { sight: some(sight, 'iron', 'dot'), barrel: some(barrel, 'std', 'long', 'quiet'), mag },
 };
 // Saved choices, with anything unknown replaced by the default.
@@ -45,7 +54,7 @@ export const picks = (id, saved = {}) => Object.fromEntries(Object.entries(OPTIO
 export function build(id, saved) {
   const p = picks(id, saved), base = WEAPONS[id], w = { ...base, noise: 45, quiet: false, optic: null, picks: p };
   for (const [slot, key] of Object.entries(p)) { const a = OPTIONS[id][slot][key]; for (const k in a.mul) w[k] *= a.mul[k]; Object.assign(w, a.set); }
-  w.size = base.mag; w.start = Math.round(base.reserve * .6); // size: a standard magazine. A life starts with part of the spare bullets; the rest is picked up
-  w.mag = Math.round(w.mag); if (id === 'raam') w.shell = w.reload / base.mag; // one shell at a time
+  w.manual = id === 'raam' || id === 'ofek'; w.size = base.mag; w.start = Math.round(base.reserve * .6); // manual: the player's hand moves the bolt or the pump after every shot. size: a standard magazine. A life starts with part of the spare bullets; the rest is picked up
+  w.mag = Math.round(w.mag); if (OPTIONS[id].mag === tubes) w.shell = w.reload / base.mag; // one shell at a time
   return w;
 }

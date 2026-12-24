@@ -13,11 +13,14 @@ Live site: https://yossiyosko-lgtm.github.io/kav-maga/ (GitHub Pages, branch mai
 There is no game server. The first player in the room is the host and his browser runs the match; the others connect to him with WebRTC (PeerJS and its public broker). See js/net/room.js and js/net/sync.js.
 Whenever messages change, raise VERSION in js/net/room.js, or players with an old page break the match of the others.
 When a network refuses a direct line, js/net/relay.js carries the same messages through a public MQTT server (HiveMQ, then EMQX): free, no guarantee. The old PeerJS relay servers no longer exist.
+The host also decides who is wounded, saved and whose ability works (messages down, up, save, gift, box; one byte per player puts a lost message right after a second).
 Positions travel as bytes (packAll in js/net/sync.js, 30 times a second, about 5 KB/s per player); the smoothing delay grows by itself on a bad line.
 Test in a separate room with `?room=anything`, never in the open one.
 
 ## Maps
 Large maps are prepared once into a light package: see "Maps" in docs/CONTRACT.md. `?map=id` opens the game on a map from maps/maps.json.
+
+The large map "הרובע" is written in code: js/game/town.js (layout), props.js (furniture, cars, plants), bricks.js (the builder). `layTown()` runs in Node too. After moving anything there: `node --import ./modules.mjs ../tools/check-routes.mjs --town` from server/, every route must pass. Railings and wire fences are BODY in solid.js: they stop bodies, not bullets or sight.
 
 ## Characters
 The soldiers are assets/soldier.glb + js/game/soldier.js. Extra characters with their own recorded clips and face live in js/game/cast.js (list `CAST`) and assets/characters/<id>/.
@@ -31,8 +34,8 @@ Whoever fits a task best takes it. Write there which files you take before editi
 ## Ownership
 | Area | Owner |
 |---|---|
-| index.html, css/, js/ui/, js/main.js, js/game/world.js, js/game/solid.js, js/game/mapfiles.js, js/game/mapbake.js, js/game/mappack.js, js/game/maplib.js, prepare.html, maps/, js/game/cover.js, js/game/models.js, js/game/soldier.js, js/game/cast.js, js/game/light.js, js/game/surface.js, js/game/warm.js, js/game/effects.js, js/game/nav.js, js/game/bots.js, js/game/range.js, js/game/viewmodel.js, js/game/weaponanim.js, js/game/drops.js, js/game/gear.js, js/core/rules.js, js/core/attachments.js, js/core/announcer.js, js/net/room.js, js/net/relay.js, js/net/sync.js, assets/voice/, serve.py, art/, assets/soldier.glb, assets/characters/, character.html | Claude |
-| server/, js/sim/, tools/, js/game/match.js, balance values in js/core/weapons.js, js/core/audio.js, assets/audio/, new files in js/net/ for the game server (connection, movement prediction, correction) | Astra |
+| index.html, css/, js/ui/, js/main.js, js/game/world.js, js/game/solid.js, js/game/mapfiles.js, js/game/mapbake.js, js/game/mappack.js, js/game/maplib.js, prepare.html, maps/, js/game/cover.js, js/game/models.js, js/game/soldier.js, js/game/cast.js, js/game/light.js, js/game/surface.js, js/game/warm.js, js/game/effects.js, js/game/range.js, js/game/town.js, js/game/bricks.js, js/game/props.js, js/game/picture.js, js/game/arsenal.js, js/core/kit.js, js/game/viewmodel.js, js/game/weaponanim.js, js/game/drops.js, js/game/gear.js, js/sim/reach.js, js/sim/lying.js, js/core/rules.js, js/core/attachments.js, js/core/announcer.js, js/net/room.js, js/net/relay.js, js/net/sync.js, assets/voice/, serve.py, art/, assets/soldier.glb, assets/characters/, character.html | Claude |
+| server/, js/sim/ (except reach.js and lying.js; pose.js follows soldier.js, so whoever changes one changes both), tools/, js/game/match.js, balance values in js/core/weapons.js, js/core/audio.js, assets/audio/, new files in js/net/ for the game server (connection, movement prediction, correction) | Astra |
 | docs/CONTRACT.md | Shared: change it only together with the code on both sides, and tell the user |
 
 Do not edit files the other agent owns. Write the request in docs/HANDOFF.md instead.

@@ -93,7 +93,7 @@ export class Actor extends fingers(Soldier) {
   hands(weapon, act) {
     const { R, P, kit, now: s, span: dt } = this, { REST } = kit, { Idle, Walk, Run } = kit.clips, still = Q();
     const v = Math.hypot(this.vf, this.vs), mv = smoothstep(v, .15, 1.2), fast = smoothstep(v, 1.9, 4), run = clamp(v / 7, 0, 1), ready = clamp(this.ready, 0, 1), busy = s.reload || s.toss < 1;
-    this.free = damp(this.free, busy ? 0 : 1, 10, dt); const calm = (1 - this.air) * (1 - this.sl) * (1 - smoothstep(this.cr, .05, .5)), w = calm * (1 - Math.min(1, Math.abs(this.ln) * 2)) * this.free * (1 - smoothstep(ready, .02, .6));
+    this.free = damp(this.free, busy ? 0 : 1, 10, dt); const calm = (1 - this.air) * (1 - this.sl) * (1 - smoothstep(this.cr, .05, .5)), w = calm * (1 - Math.min(1, Math.abs(this.ln) * 2)) * this.free * (1 - smoothstep(ready, .02, .6)) * (1 - smoothstep(this.tuck, 0, .12));
     const step = this.phase % 1; if (mv < .999) take.put(Idle, this.t); if (mv > .001) { take.put(Walk, step * Walk.length, mv < .999 ? mv : 1); if (fast > 0) take.put(Run, step * Run.length, fast * mv); }
     const dx = v > .01 ? this.vs / v : 0, dz = v > .01 ? this.vf / v : 1, back = this.vf < -.3 ? -1 : 1, hipYaw = mv * clamp(Math.atan2(dx * back, Math.abs(dz) + .15), -.8, .8) * (1 - this.sl), yaw = k => Q().setFromAxisAngle(Y, hipYaw * k), T = take.R;
     const was = { L: [P.footL.clone(), R.footL.clone(), R.toeL.clone()], R: [P.footR.clone(), R.footR.clone(), R.toeR.clone()] }, hold = REST.chest.clone().negate().add(V(-.105, 1.445, .115)).add(kit.drop), pocket = hold.clone().applyQuaternion(R.chest).add(P.chest);

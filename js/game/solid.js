@@ -2,9 +2,10 @@
 // pushes against the walls. Everything is kept in flat arrays: fast to search, and nothing for the browser to go through when it cleans its memory
 // (the octree of three.js held hundreds of thousands of small objects, and each cleaning stopped the game for a moment). Same rules as that octree: only front faces stop a ray.
 import * as THREE from 'three';
-const LEAF = 4, stack = new Int32Array(64), found = new Int32Array(4096), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+const LEAF = 4, stack = new Int32Array(64), found = new Int32Array(4096), line = new Float64Array(7), clamp1 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 // What a triangle is made of. TWO: a sheet that counts from both sides. SEE: one can see through it (glass, a fence, leaves). SOFT: leaves, nothing stops there but sight.
-export const TWO = 1, SEE = 2, SOFT = 4;
+// BODY: only bodies are stopped (railings, wire fences): one sees and shoots through it.
+export const TWO = 1, SEE = 2, SOFT = 4, BODY = 8;
 class Face { constructor(solid, i, side) { this.solid = solid; this.i = i; this.side = side; } getNormal(out) { const { n } = this.solid, k = this.i * 3, s = this.side; return out.set(n[k] * s, n[k + 1] * s, n[k + 2] * s); } }
 
 // The order in which the search tree wants its triangles: halved along the longest side again and again. With the triangles kept in this order the tree itself needs no storage,
@@ -44,12 +45,17 @@ export class Solid {
   static from(root) {
     const verts = [], p = new THREE.Vector3(); root.updateWorldMatrix(true, true);
     root.traverse(o => { if (!o.isMesh) return; const at = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : at.count; for (let i = 0; i + 2 < n; i += 3) for (let k = 0; k < 3; k++) { p.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); verts.push(p.x, p.y, p.z); } });
-    const n = verts.length / 9, mid = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const x = verts[i * 9 + a], y = verts[i * 9 + 3 + a], z = verts[i * 9 + 6 + a]; mid[i * 3 + a] = (Math.min(x, y, z) + Math.max(x, y, z)) / 2; }
-    const tris = new Uint32Array(n * 3); arrange(mid, n).forEach((t, i) => { tris[i * 3] = t * 3; tris[i * 3 + 1] = t * 3 + 1; tris[i * 3 + 2] = t * 3 + 2; }); return new Solid({ verts: Float32Array.from(verts), tris });
+    return Solid.sorted(Float32Array.from(verts));
   }
-  // Nearest triangle within `max` metres, or any one if that is enough. The answer is in this.t (distance); returns its number or -1. skip: kinds of triangles that do not count.
-  hit(ox, oy, oz, dx, dy, dz, max, any, skip = SOFT) {
-    const { box, info, v, f } = this, ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1; this.t = max; if (!info.length) return -1; stack[sp++] = 0;
+  // Three corners after another, nine numbers per triangle, and a flag for each
+  static sorted(verts, kinds) {
+    const n = verts.length / 9, mid = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { const x = verts[i * 9 + a], y = verts[i * 9 + 3 + a], z = verts[i * 9 + 6 + a]; mid[i * 3 + a] = (Math.min(x, y, z) + Math.max(x, y, z)) / 2; }
+    const tris = new Uint32Array(n * 3), flags = new Uint8Array(n); arrange(mid, n).forEach((t, i) => { tris[i * 3] = t * 3; tris[i * 3 + 1] = t * 3 + 1; tris[i * 3 + 2] = t * 3 + 2; if (kinds) flags[i] = kinds[t]; }); return new Solid({ verts, tris, flags });
+  }
+  // `line` holds the ray: start, direction, length. (Numbers handed to a function one by one each leave a small object behind for the browser to clean, and this runs dozens of times per frame.)
+  // Nearest triangle within that length, or any one if that is enough. The answer is in this.t (distance); returns its number or -1. skip: kinds of triangles that do not count.
+  hit(any, skip) {
+    const { box, info, v, f } = this, ox = line[0], oy = line[1], oz = line[2], dx = line[3], dy = line[4], dz = line[5], ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let sp = 0, best = -1; this.t = line[6]; if (!info.length) return -1; stack[sp++] = 0;
     while (sp) {
       const id = stack[--sp], k = id * 6; let lo = 0, hi = this.t, p = (box[k] - ox) * ix, q = (box[k + 3] - ox) * ix; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
       p = (box[k + 1] - oy) * iy; q = (box[k + 4] - oy) * iy; if (p > q) { const s = p; p = q; q = s; } if (p > lo) lo = p; if (q < hi) hi = q;
@@ -65,11 +71,11 @@ export class Solid {
     return best;
   }
   ray(o, d, max) {
-    const l = Math.hypot(d.x, d.y, d.z); if (!l) return null; const i = this.hit(o.x, o.y, o.z, d.x / l, d.y / l, d.z / l, max, false); if (i < 0) return null;
+    const l = Math.hypot(d.x, d.y, d.z); if (!l) return null; line[0] = o.x; line[1] = o.y; line[2] = o.z; line[3] = d.x / l; line[4] = d.y / l; line[5] = d.z / l; line[6] = max; const i = this.hit(false, SOFT | BODY); if (i < 0) return null;
     const t = this.t; return { distance: t, position: new THREE.Vector3(o.x + d.x / l * t, o.y + d.y / l * t, o.z + d.z / l * t), triangle: new Face(this, i, d.x * this.n[i * 3] + d.y * this.n[i * 3 + 1] + d.z * this.n[i * 3 + 2] > 0 ? -1 : 1) };
   }
-  // Can one see from a to b? Leaves hide.
-  clear(a, b) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.hypot(x, y, z); return l < .05 || this.hit(a.x, a.y, a.z, x / l, y / l, z / l, l - .05, true, 0) < 0; }
+  // Can one see from a to b? Leaves hide, unless `skip` names them.
+  clear(a, b, skip = 0) { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, l = Math.sqrt(x * x + y * y + z * z); if (l < .05) return true; line[0] = a.x; line[1] = a.y; line[2] = a.z; line[3] = x / l; line[4] = y / l; line[5] = z / l; line[6] = l - .05; return this.hit(true, skip | BODY) < 0; }
   // Is a standing body (a capsule from three.js) inside the walls? Returns the way out: { normal, depth }, or false. any: only whether it is.
   capsuleIntersect(cap, any) {
     const { box, info, v, n, f: F } = this, { start: S, end: E, radius: R } = cap; if (!info.length) return false; let sx = S.x, sy = S.y, sz = S.z; const rx = E.x - sx, ry = E.y - sy, rz = E.z - sz, bb = rx * rx + ry * ry + rz * rz;

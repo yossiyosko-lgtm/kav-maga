@@ -8,8 +8,8 @@ export function seeded(seed) {
   };
 }
 
-const presses = ['Space','Fire','WheelUp','WheelDown','KeyF','KeyZ','KeyX'];
-const held = ['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyC','ShiftLeft','Space'];
+const presses = ['Space','Fire','WheelUp','WheelDown','KeyF','KeyB','KeyZ','KeyX'];
+const held = ['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','KeyC','ShiftLeft','Space','KeyF'];
 export const STEP = 1 / 60;
 export class Clock {
   left = 0;

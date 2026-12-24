@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { U, SKY, SUN, grime } from './light.js';
 import { Solid } from './solid.js';
-import { Nav } from './nav.js';
+import { Nav } from '../sim/nav.js';
 
 // get(name, tell): the bytes of one file. say(text, 0..1). small: pictures at half their size, for weak graphics cards.
 export async function openPack(json, get, renderer, { say = () => {}, small = false } = {}) {
@@ -51,7 +51,7 @@ precision highp sampler2DArray; uniform sampler2DArray uColor, uRelief; uniform 
 #include <fog_pars_fragment>
 ${SKY}${SUN}
 void main() {
-  vec4 A = texture(uColor, vec3(vTex, vLook.x)); float alpha = 1.;
+  vec4 A = texture(uColor, vec3(vTex, vLook.x), uClear); float alpha = 1.;
 #ifdef HOLES
   alpha = clamp((A.a - .5) / max(fwidth(A.a), 1e-4) + .5, 0., 1.); if (alpha < .1) discard;
 #endif
@@ -65,7 +65,7 @@ void main() {
   vec3 n = face;
 #ifndef LITE
   if (vLook.y < 60000.) { // relief, without directions stored in the map: they are worked out from the neighbouring pixels
-    vec4 B = texture(uRelief, vec3(vTex, vLook.y)); vec2 slope = B.ag * 2. - 1.; vec3 q0 = dFdx(vWorld), q1 = dFdy(vWorld); vec2 s0 = dFdx(vTex), s1 = dFdy(vTex); vec3 p1 = cross(q1, face), p0 = cross(face, q0), T = p1 * s0.x + p0 * s1.x, S = p1 * s0.y + p0 * s1.y; float k = max(dot(T, T), dot(S, S)); if (k > 0.) n = normalize((T * slope.x - S * slope.y) * inversesqrt(k) * (dot(q0, cross(q1, face)) < 0. ? -1. : 1.) + face * sqrt(max(.05, 1. - dot(slope, slope)))); rough *= B.r; }
+    vec4 B = texture(uRelief, vec3(vTex, vLook.y), uClear); vec2 slope = B.ag * 2. - 1.; vec3 q0 = dFdx(vWorld), q1 = dFdy(vWorld); vec2 s0 = dFdx(vTex), s1 = dFdy(vTex); vec3 p1 = cross(q1, face), p0 = cross(face, q0), T = p1 * s0.x + p0 * s1.x, S = p1 * s0.y + p0 * s1.y; float k = max(dot(T, T), dot(S, S)); if (k > 0.) n = normalize((T * slope.x - S * slope.y) * inversesqrt(k) * (dot(q0, cross(q1, face)) < 0. ? -1. : 1.) + face * sqrt(max(.05, 1. - dot(slope, slope)))); rough *= B.r; }
 #endif
   float side = 1. - step(.7, abs(face.y)); vec4 g1 = texture2D(uGrime, mix(vWorld.xz * .043, vec2(vWorld.x + vWorld.z, vWorld.y * .3) * .13, side)); c *= mix(.88, 1.1, g1.r); rough = clamp(rough, .06, 1.);
   float air = airAt(vWorld, face, .56), nl = dot(n, uSunDir), nv = max(dot(n, v), .02); vec3 light = skyLight(n) * air, shine = vec3(0.), base = mix(vec3(.04), c, metal); c *= 1. - metal;

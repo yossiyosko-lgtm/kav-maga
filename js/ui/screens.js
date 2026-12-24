@@ -1,9 +1,10 @@
 import { el } from './dom.js';
-import { scoreboard } from './hud.js';
+import { scoreboard, roleOf } from './hud.js';
 import { settings, set } from '../core/settings.js';
 import { WEAPONS } from '../core/weapons.js';
 import { MODES } from '../core/rules.js';
 import { SLOTS, OPTIONS, picks, build } from '../core/attachments.js';
+import { kit, take, armsFor, pistols, roleIdOf } from '../core/kit.js';
 import { weaponBench } from '../game/models.js';
 import { CAST, isCast } from '../game/cast.js';
 import { on } from '../core/bus.js';
@@ -60,14 +61,16 @@ const STATS = [['נזק', w => w.dmg * w.pellets, 1, v => Math.round(v), 140], [
 function loadout(back) {
   back = typeof back === 'function' ? back : menu;
   bench ??= settings.primary; if (WEAPONS[bench].slot === 1) bench = settings.primary; let tiles = []; const guns = el('div', { className: 'choices guns' }), stats = el('div', { className: 'stats' }), about = el('p', { className: 'about' }), sides = [el('div', { className: 'slots' }), el('div', { className: 'slots' })], stage = el('div', { className: 'stage' });
-  const pickGun = id => { bench = id; set(WEAPONS[id].slot === 1 ? 'primary' : 'secondary', id); draw(); };
+  const arms = el('div', { className: 'choices pair' }), pickGun = id => { bench = id; take(id); draw(); };
   const fit = (slot, key) => { set('builds', { ...settings.builds, [bench]: { ...picks(bench, settings.builds[bench]), [slot]: key } }); draw(); tiles.find(t => t.slot === slot && t.key === key)?.el.parentNode.focus({ preventScroll: true }); };
   const row = ([name, get, good, show, full], w, base) => { const v = get(w), b = get(base), change = Math.round((v / b - 1) * 100), better = change * good > 0, len = x => Math.min(1, good > 0 ? x / full : full / x) * 100;
     return el('div', { className: 'stat' }, el('span', {}, name), el('div', { className: 'track' }, el('i', { style: `width:${len(v)}%` }), change !== 0 && el('u', { className: better ? 'up' : 'down', style: `right:${Math.min(len(v), len(b))}%;width:${Math.abs(len(v) - len(b))}%` })), el('span', { className: 'val' }, show ? show(v) : ''), el('b', { className: change ? (better ? 'up' : 'down') : '' }, change ? `${change > 0 ? '+' : '−'}${Math.abs(change)}%` : '')); };
   const draw = () => {
     const base = WEAPONS[bench], now = picks(bench, settings.builds[bench]), w = build(bench, now), stock = build(bench);
-    guns.replaceChildren(...Object.entries(WEAPONS).map(([id, x]) => el('button', { type: 'button', ariaPressed: String(id === bench), onclick: () => pickGun(id) }, el('strong', {}, x.name), el('small', {}, x.kind))));
-    about.textContent = `${base.name}, ${base.kind}. ${w.mag} כדורים במחסנית ועוד ${w.start} בתיק.`;
+    const tab = (name, id) => el('button', { type: 'button', ariaPressed: String(id === bench), onclick: () => pickGun(id) }, el('strong', {}, name), el('small', {}, WEAPONS[id].name)); // roles first, each with the weapon it takes, then the sidearm
+    guns.replaceChildren(...kit().map(id => tab(roleOf(id).name, id)), tab('אקדח', WEAPONS[settings.secondary] ? settings.secondary : pistols()[0]));
+    const same = base.slot === 1 ? armsFor(roleIdOf(bench)) : pistols(); arms.hidden = same.length < 2; arms.replaceChildren(...same.map(id => el('button', { type: 'button', ariaPressed: String(id === bench), onclick: () => pickGun(id) }, el('strong', {}, WEAPONS[id].name), el('small', {}, WEAPONS[id].kind))));
+    about.textContent = `${base.name}, ${base.kind}. ${base.slot === 1 ? `${roleOf(bench).name}: ${roleOf(bench).brief}. ` : ''}${w.mag} כדורים במחסנית ועוד ${w.start} בתיק.`;
     stats.replaceChildren(...STATS.map(d => row(d, w, stock)));
     tiles = []; const sets = Object.entries(OPTIONS[bench]).map(([slot, list]) => el('fieldset', {}, el('legend', {}, SLOTS[slot]), el('div', { className: 'mods' }, ...Object.entries(list).map(([key, a]) => {
       const pic = el('span', { className: 'pic' }); tiles.push({ el: pic, slot, key });
@@ -75,7 +78,7 @@ function loadout(back) {
     sides[0].replaceChildren(...sets.slice(0, 2)); sides[1].replaceChildren(...sets.slice(2));
   };
   draw(); const reset = btn('הסרת כל השדרוגים מהנשק', () => { const { [bench]: _, ...rest } = settings.builds; set('builds', rest); draw(); }, 'quiet');
-  show('loadout', el('section', { className: 'armory' }, el('header', {}, el('h1', {}, 'ציוד ושדרוגים'), guns, btn('חזרה', back, 'quiet')), el('div', { className: 'bench' }, sides[0], el('div', { className: 'show' }, stage, about, stats, reset), sides[1]), weaponBench(stage, () => bench, () => tiles)));
+  show('loadout', el('section', { className: 'armory' }, el('header', {}, el('h1', {}, 'ציוד ושדרוגים'), guns, btn('חזרה', back, 'quiet')), el('div', { className: 'bench' }, sides[0], el('div', { className: 'show' }, arms, stage, about, stats, reset), sides[1]), weaponBench(stage, () => bench, () => tiles)));
 }
 // Characters. Whoever is picked stands on the map beside the panel and shows his movements (Stand in js/game/cast.js draws him).
 const CLIPS = [['Idle', 'עמידה'], ['Walk', 'הליכה'], ['Run', 'ריצה'], ['Talk', 'דיבור'], ['Wave', 'נפנוף'], ['Aim', 'כיוון נשק']];
@@ -108,11 +111,11 @@ function maps() {
   draw(); page('maps', 'מפות', list, drop, el('div', { className: 'scale' }, el('label', { htmlFor: 'scale' }, 'קנה מידה (פי כמה להגדיל. 0.01 כשהמפה נבנתה בסנטימטרים)'), scale, again), msg);
 }
 function controls() {
-  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'כריעה, ובריצה החלקה'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F', 'בחינת הנשק'], ['B', 'נפנוף לשלום, בדמות של אריה'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['3 / 4 / 5', 'בונוס רצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+  return el('dl', { className: 'keys' }, ...[['WASD', 'תנועה'], ['Shift', 'ריצה'], ['C', 'ישיבה, ולחיצה נוספת כדי לקום. בריצה: גלישה, ובסופה קמים'], ['Q / E', 'הצצה בנטייה לצדדים'], ['V', 'היצמדות לקיר'], ['עכבר ימני ליד פינה', 'צמודים לקיר: יציאה בנטייה'], ['Shift בזמן כיוון', 'עצירת נשימה לייצוב'], ['רווח', 'קפיצה וטיפוס על מכשולים'], ['עכבר שמאלי', 'ירי'], ['עכבר ימני', 'כיוון'], ['R', 'טעינה'], ['H', 'חבישה: ממלאת את כל החיים'], ['G', 'רימון רסס. החזקה מראה לאן הוא יעוף'], ['T', 'רימון עשן, מסתיר גם מבוטים'], ['עכבר ימני עם רימון ביד', 'ביטול הזריקה'], ['Z', 'לוחמים קרובים באים אחריי, ושוב: משוחררים'], ['X', 'שליחת הלוחמים למקום שמכוונים אליו'], ['1 / 2', 'החלפת נשק'], ['F לחוץ', 'חובש: הצלת חבר פצוע לידך'], ['F', 'בחינת הנשק'], ['B', 'היכולת של התפקיד, כשהיא מוכנה'], ['פצועים', 'WASD: זחילה. רווח לחוץ: ויתור'], ['Y', 'נפנוף לשלום, בדמות של אריה'], ['מעבר מעל תיק תחמושת', 'איסוף כדורים'], ['1 עד 4 אחרי מוות', 'בחירת נשק לחזרה'], ['5', 'הפגזה, אחרי 7 חיסולים ברצף'], ['Tab', 'טבלת ניקוד'], ['Esc', 'הפסקה']].flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 }
 const optionBody = () => [el('label', { className: 'slider' }, el('span', {}, 'שם שחקן'), el('input', { type: 'text', maxLength: 14, value: settings.name, onchange: e => set('name', e.target.value.trim() || 'שחקן') })),
   slider('רגישות עכבר', 'sens', .2, 3, .05, v => v.toFixed(2)), slider('שדה ראייה', 'fov', 60, 110, 1, v => v + '°'), slider('עוצמת קול', 'volume', 0, 1, .05, v => Math.round(v * 100) + '%'), slider('קריין', 'voice', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'כבוי'), slider('גודל תצוגת קרב', 'hudScale', .75, 1.3, .05, v => Math.round(v * 100) + '%'),
-  choices('איכות גרפיקה', 'quality', [['low', 'נמוכה'], ['mid', 'בינונית'], ['high', 'גבוהה']]), choices('תנועת עכבר', 'raw', [[true, 'ישירה מהעכבר'], [false, 'לפי Windows']]), choices('תנודת מצלמה', 'shake', [[1, 'מלאה'], [.5, 'עדינה'], [0, 'כבויה']]), choices('צבע אויב', 'enemyColor', [['red', 'אדום'], ['yellow', 'צהוב'], ['magenta', 'מג׳נטה']]), el('h2', {}, 'מקשים'), controls()];
+  choices('איכות גרפיקה', 'quality', [['low', 'נמוכה'], ['mid', 'בינונית'], ['high', 'גבוהה']]), choices('חדות התמונה', 'sharp', [['auto', 'לפי המחשב'], ['full', 'מלאה'], ['light', 'חסכונית']]), choices('תנועת עכבר', 'raw', [[true, 'ישירה מהעכבר'], [false, 'לפי Windows']]), choices('תנודת מצלמה', 'shake', [[1, 'מלאה'], [.5, 'עדינה'], [0, 'כבויה']]), choices('צבע אויב', 'enemyColor', [['red', 'אדום'], ['yellow', 'צהוב'], ['magenta', 'מג׳נטה']]), el('h2', {}, 'מקשים'), controls()];
 function options() { page('options', 'הגדרות', ...optionBody()); }
 export function pause() { show('pause', el('section', { className: 'page' }, el('header', {}, el('h1', {}, api.room.match ? 'תפריט' : 'הפסקה')), api.room.match && el('p', {}, 'המשחק ברשת ממשיך לרוץ בזמן שהתפריט פתוח.'), el('div', { className: 'row' }, btn('המשך', api.resume, 'go'), btn('צא מהקרב', api.quit, 'quiet')), ...optionBody())); }
 export function end(s, winner) { show('end', el('section', { className: 'result ' + (winner ? (winner === s.me.team ? 'ally' : 'foe') : '') }, el('h1', {}, !winner ? 'תיקו' : winner === s.me.team ? 'ניצחון' : 'הפסד'), scoreboard(s), el('div', { className: 'row' }, s.online ? btn('חזרה לחדר', api.toLobby, 'go') : btn('קרב נוסף', api.start, 'go'), btn('לתפריט', api.quit, 'quiet')))); }

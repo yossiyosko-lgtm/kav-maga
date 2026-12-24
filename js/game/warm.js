@@ -28,7 +28,8 @@ export async function warm(world, hud) {
     for (const [o, v, c] of seen) { o.visible = v; o.frustumCulled = c; }
     hud.mount(); const t = performance.now(); for (let i = 0; i < 90 && performance.now() - t < 350; i++) { m.update(1 / 60, still); if (i < 12) hud.render(m.snapshot, world, i === 3); if (i % 30 === 9) { world.render(); await new Promise(r => setTimeout(r, 0)); } } // the browser also learns to run the code itself fast
     // How strong is this computer? The time of whole pictures, best of a few tries (the computer may still be busy with loading), decides where the match starts. World.adapt goes on from there.
-    const gl = renderer.getContext(), px = new Uint8Array(4); let best = 1e9; const since = performance.now(); for (let i = 0; i < 3 || (best > 14 && i < 9 && performance.now() - since < 600); i++) { const t = performance.now(); for (let k = 0; k < 4; k++) world.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best = Math.min(best, (performance.now() - t) / 4); await new Promise(r => setTimeout(r, 0)); }
-    world.picture = best; world.tune([15, 18, 22, 28, 36, 48].filter(v => best > v).length, 0);
+    // It is measured in the middle of the scale, because the largest picture would hold up a weak computer for a long time.
+    world.tune(3, 0); const gl = renderer.getContext(), px = new Uint8Array(4); let best = 1e9; const since = performance.now(); for (let i = 0; i < 3 || (best > 10 && i < 9 && performance.now() - since < 600); i++) { const t = performance.now(); for (let k = 0; k < 4; k++) world.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best = Math.min(best, (performance.now() - t) / 4); await new Promise(r => setTimeout(r, 0)); }
+    world.start(best);
   } catch (e) { console.warn('warm', e); for (const [o, v, c] of seen) { o.visible = v; o.frustumCulled = c; } } finally { hud.unmount(); m.dispose(); } await sweep(); await sweep();
 }

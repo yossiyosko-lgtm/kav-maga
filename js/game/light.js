@@ -8,11 +8,11 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const HAZE = new THREE.Color(0xb9bdb8);
 const one = new THREE.Data3DTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1); one.needsUpdate = true;
 const none = new THREE.DepthTexture(1, 1); none.compareFunction = THREE.AlwaysCompare; none.needsUpdate = true; // no shadow anywhere
-export const U = { uAir: { value: one }, uAirMin: { value: V() }, uAirSize: { value: V(1, 1, 1) }, uCell: { value: .5 }, uSunDir: { value: V(-.5, .7, .4).normalize() }, uSunColor: { value: new THREE.Color(0xffdcae).multiplyScalar(3.6) }, uFlash: { value: new THREE.Vector4() }, uGrime: { value: null },
+export const U = { uAir: { value: one }, uAirMin: { value: V() }, uAirSize: { value: V(1, 1, 1) }, uCell: { value: .5 }, uSunDir: { value: V(-.5, .7, .4).normalize() }, uSunColor: { value: new THREE.Color(0xffdcae).multiplyScalar(3.6) }, uFlash: { value: new THREE.Vector4() }, uClear: { value: 0 }, uGrime: { value: null },
   uShadow: { value: none }, uShadowAt: { value: new THREE.Matrix4().set(0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, .5, 0, 0, 0, 1) }, uShadowSize: { value: new THREE.Vector2(1, 1) }, uShadowOff: { value: .05 }, uZoneAt: { value: new THREE.Matrix4() }, uZoneOn: { value: 0 }, uMoving: { value: none }, uMovingAt: { value: new THREE.Matrix4() }, uMovingOn: { value: 0 } };
 
 export const SKY = /* glsl */`
-uniform highp sampler3D uAir; uniform vec3 uAirMin, uAirSize, uSunDir; uniform float uCell; uniform vec4 uFlash;
+uniform float uClear; uniform highp sampler3D uAir; uniform vec3 uAirMin, uAirSize, uSunDir; uniform float uCell; uniform vec4 uFlash;
 vec3 skyLight(vec3 n) { float u = n.y * .5 + .5; return mix(vec3(.50, .45, .38), vec3(.80, .98, 1.22), u * u) + vec3(.34, .27, .18) * max(0., dot(n, uSunDir) * .5 + .5) * (1. - u * .5); }
 vec3 skySeen(vec3 d) { float h = d.y; vec3 c = mix(vec3(.62, .63, .60), vec3(.30, .44, .62), smoothstep(0., .7, h)); c = mix(c, vec3(.20, .18, .15), smoothstep(.05, -.12, h)); return c + vec3(1., .85, .6) * pow(max(0., dot(d, uSunDir)), 24.) * .8; }
 float airAt(vec3 p, vec3 n, float low) { float a = texture(uAir, (p + n * uCell * .9 - uAirMin) / uAirSize).r; return mix(low, 1., a * a * (3. - 2. * a)); }

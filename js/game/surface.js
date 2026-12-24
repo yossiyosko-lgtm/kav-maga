@@ -6,8 +6,10 @@ import { U, SUN, SKY, grime } from './light.js';
 import { settings } from '../core/settings.js';
 
 // layer order, and metres that one picture covers
-export const LAYERS = ['ground', 'concrete', 'plaster', 'brick', 'floor', 'trim', 'teal', 'rust', 'ceiling', 'crate', 'grain'];
-export const METRES = { ground: 6, concrete: 4, plaster: 5, brick: 2, floor: 3, trim: 2, teal: 2, rust: 2, ceiling: 4, crate: 1.2, grain: .45 };
+// The last eight are painted only for the town (town.js), which also colours every piece by itself (tint).
+export const LAYERS = ['ground', 'concrete', 'plaster', 'brick', 'floor', 'trim', 'teal', 'rust', 'ceiling', 'crate', 'grain', 'asphalt', 'earth', 'cloth', 'leaf', 'tile', 'stucco', 'paint', 'sheet'];
+export const METRES = { ground: 6, concrete: 4, plaster: 5, brick: 2, floor: 3, trim: 2, teal: 2, rust: 2, ceiling: 4, crate: 1.2, grain: .45, asphalt: 6, earth: 5, cloth: .8, leaf: 1.4, tile: 1.6, stucco: 5, paint: 2, sheet: 2 };
+const GRAIN = LAYERS.indexOf('grain');
 
 // --- painting ---
 // p runs 0..1 over the picture and everything repeats without a seam. A painter fills c (colour, linear), r (roughness) and h (height in metres).
@@ -71,10 +73,34 @@ const PAINT = {
     c = mix(vec3(.225, .135, .066), vec3(.420, .285, .155), sat(.5 + (gr.x - .5) * .9 + (k.w - .5) * .55 * (1. - frame))); c *= .84 + fi.y * .30; c = mix(c, vec3(dot(c, vec3(.36))) * vec3(1.06, 1., .92), .22 + smoothstep(.45, .8, a.x) * .34); c *= 1. - gap * .8 - seam * .58 - mitre * .5 - smoothstep(.64, .8, a.y) * .28; c = mix(c, vec3(.10, .095, .09), nail * .85); r = .78 + (gr.y - .5) * .2 - nail * .35;`,
   // seen only from close by, over all the others
   grain: /* glsl */`vec4 a = fbm(p, ivec2(12), 6, 1), g = vn(p, ivec2(170), 30); vec3 k = cells(p, ivec2(46), 40); h = (a.x - .5) * .0016 + (g.x - .5) * .0005 - smoothstep(.26, .1, k.x) * .0006; c = vec3(sat(.5 + (a.y - .5) * .9 + (g.y - .5) * .5 - smoothstep(.26, .1, k.x) * .28)); r = .5;`,
+  asphalt: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 8, 1), b = fbm(p, ivec2(24), 6, 12), g = vn(p, ivec2(620), 30); vec3 st = cells(p, ivec2(300), 40); float stone = smoothstep(.42, .22, st.x), cr = cracks(p, ivec2(3), .026, 50) * smoothstep(.46, .60, a.z), fine = cracks(p + .31, ivec2(9), .06, 70) * smoothstep(.58, .72, a.w), mend = smoothstep(.655, .665, a.y), lip = smoothstep(.640, .655, a.y) - mend;
+    h = (a.x - .5) * .008 + stone * .0022 * (1. - mend * .6) + (g.x - .5) * .0008 - cr * .008 - fine * .003 + mend * .002; float tone = .45 + (a.x - .5) * .7 + (b.z - .5) * .4; c = mix(vec3(.098, .097, .095), vec3(.165, .160, .150), sat(tone)); c = mix(c, vec3(.27, .26, .24) * (.6 + st.z * .7), stone * .42); c = mix(c, c * .66, mend + lip * .5);
+    float dust = smoothstep(.45, .85, b.w * .5 + a.w * .5); c = mix(c, vec3(.30, .265, .21), dust * .26); c *= 1. - cr * .6 - fine * .35; float oil = smoothstep(.74, .86, fbm(p + .5, ivec2(6), 6, 90).x); c *= 1. - oil * .4; r = .88 - oil * .30 + dust * .08;`,
+  earth: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 8, 1), b = fbm(p, ivec2(20), 6, 12), g = vn(p, ivec2(300, 300), 30); vec3 st = cells(p, ivec2(70), 40); float grass = smoothstep(.44, .60, a.y * .65 + b.x * .35), stone = smoothstep(.30, .16, st.x) * step(.86, st.z) * (1. - grass);
+    h = (a.x - .5) * .030 + (b.x - .5) * .010 + stone * .008 + (g.x - .5) * .002; c = mix(vec3(.175, .125, .080), vec3(.330, .255, .170), sat(.5 + (a.x - .5) + (b.z - .5) * .6)); c *= .84 + g.y * .32; c = mix(c, vec3(.30, .27, .23) * (.7 + st.z * .4), stone * .7); c = mix(c, vec3(.085, .090, .040), grass * .75);
+    vec3 dry = vec3(.330, .285, .140); float best = -1.; for (int l = 0; l < 4; l++) { ivec2 n = ivec2(30 + l * 5); vec2 q = p * vec2(n), f = fract(q); ivec2 ci = ivec2(floor(q)); for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec4 k = R4(ci + ivec2(i, j), n, 40 + l * 7); vec2 d = f - vec2(i, j) - k.xy; float an = k.z * 6.283, t = cos(an) * d.x + sin(an) * d.y, w = -sin(an) * d.x + cos(an) * d.y + t * t * (k.w - .5) * .7, s = .085 * (1. - t * t / .42) - abs(w), top = k.w + float(l) * .3; if (s > 0. && top > best && k.w < grass * 1.25) { best = top; c = mix(mix(vec3(.080, .108, .034), vec3(.210, .235, .088), fract(k.w * 7.)), dry, step(.62, fract(k.w * 13. + a.w))) * (.72 + s * 5.); h += .006 + float(l) * .002; } } } r = .96;`,
+  cloth: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 6, 1), b = fbm(p, ivec2(14), 5, 12); vec2 w = p * 96.; float over = mod(floor(w.x) + floor(w.y), 2.), t = over > .5 ? abs(fract(w.x) - .5) : abs(fract(w.y) - .5), thread = 1. - t * 1.6; h = thread * .0011 + (a.x - .5) * .014 + (b.x - .5) * .003; c = vec3(.40, .385, .355) * (.62 + thread * .44) * (.86 + (a.y - .5) * .7 + (b.z - .5) * .35); c = mix(c, vec3(.23, .20, .165), smoothstep(.62, .84, a.w) * .4); r = .96;`,
+  leaf: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 6, 1); c = vec3(.020, .030, .010); h = 0.; float best = -1.; for (int l = 0; l < 4; l++) { ivec2 n = ivec2(9 + l * 2); vec2 q = p * vec2(n), f = fract(q); ivec2 ci = ivec2(floor(q)); for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec4 k = R4(ci + ivec2(i, j), n, 40 + l * 7); vec2 d = f - vec2(i, j) - k.xy; float an = k.z * 6.283, t = cos(an) * d.x + sin(an) * d.y, w = -sin(an) * d.x + cos(an) * d.y, s = .30 * (1. - t * t / .62) - abs(w), top = k.w * .5 + float(l); if (s > 0. && abs(t) < .78 && top > best) { best = top; float vein = line(abs(w), .035); c = mix(vec3(.055, .088, .024), vec3(.165, .200, .062), fract(k.w * 9.)) * (.62 + s * 1.5) * (.42 + float(l) * .19) * (1. + vein * .22); h = float(l) * .008 + s * .02; } } } c *= .8 + a.x * .4; r = .70;`,
+  tile: /* glsl */`
+    vec2 n = vec2(8.), q = p * n, f = fract(q); ivec2 id = ivec2(floor(q)); vec4 k = R4(id, ivec2(8), 3), a = fbm(p, ivec2(3), 7, 1), b = fbm(p, ivec2(30), 5, 12); vec2 m = min(f, 1. - f); float e = min(m.x, m.y) * .2, body = smoothstep(.0035, .0065, e), dark1 = mod(float(id.x + id.y), 2.); h = body * .0030 + (k.x - .5) * .0008 + (a.x - .5) * .002; c = mix(vec3(.56, .53, .47), vec3(.36, .315, .26), dark1) * (.88 + k.y * .2 + (b.z - .5) * .2); c = mix(vec3(.17, .155, .135), c, body); c = mix(c, vec3(.23, .20, .16), smoothstep(.55, .85, a.w) * .45); r = mix(.92, .42 + (b.x - .5) * .3 + a.y * .18, body);`,
+  // Three quiet, colourless ones: a wall, enamel and ribbed sheet, which take any tint well
+  stucco: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 8, 1), b = fbm(p, ivec2(30), 6, 12), g = vn(p, ivec2(330), 30), g2 = vn(p, ivec2(700), 34), v = fbm(p, ivec2(34, 2), 5, 41); float f = a.y * .62 + b.y * .38, off = smoothstep(.735, .742, f), rim = smoothstep(.705, .735, f) - off, cr = cracks(p, ivec2(3), .014, 50) * smoothstep(.50, .64, a.z) * (1. - off), peel = (g.x - .5) * .6 + (g2.y - .5) * .4; h = (a.x - .5) * .008 + (b.x - .5) * .0020 + peel * .0026 - off * .0055 + rim * .0008 - cr * .0034;
+    c = mix(vec3(.500, .478, .435), vec3(.610, .585, .540), sat(.5 + (a.x - .5) * .9 + (b.z - .5) * .4)); c *= .94 + peel * .20; float wash = smoothstep(.56, .86, v.x) * smoothstep(.38, .66, a.z); c *= mix(vec3(1.), vec3(.68, .65, .60), wash * .62); c = mix(c, vec3(.330, .315, .285) * (.84 + g.y * .32), off); c = mix(c, c * 1.15 + .02, rim * .6); c *= 1. - cr * .5; r = .90 + (b.w - .5) * .10;`,
+  paint: /* glsl */`
+    vec4 a = fbm(p, ivec2(3), 6, 1), b = fbm(p, ivec2(24), 5, 12), g = vn(p, ivec2(420), 30), s1 = vn(p + (a.xy - .5) * .1, ivec2(300, 5), 44); float chip = smoothstep(.775, .79, b.y * .6 + a.y * .4), scratch = smoothstep(.86, .93, s1.x) * smoothstep(.55, .7, a.z), dust = smoothstep(.40, .85, a.w); h = (g.x - .5) * .0002 - chip * .0006; c = vec3(.50, .495, .48) * (.93 + (a.x - .5) * .22 + (b.z - .5) * .10); c = mix(c, vec3(.40, .36, .30), dust * .26); c = mix(c, c * 1.3 + .04, scratch * .35); c = mix(c, vec3(.15, .10, .075) * (.7 + g.y * .6), chip * .85); r = .46 + dust * .26 + chip * .4 + (b.w - .5) * .10;`,
+  sheet: METAL('vec3(.31, .31, .30)'),
 };
-let done = null, busy = null;
-export const paintSurfaces = renderer => busy ??= paintAll(renderer);
-async function paintAll(renderer) {
+let done = null, busy = null, count = 0; const stale = [];
+// all: the town's own looks too. They are painted when somebody asks for them, so the small map does not wait for them.
+export const paintSurfaces = (renderer, all = false) => { const n = all ? LAYERS.length : GRAIN + 1; if (busy && count >= n) return busy; count = n; const was = done; return busy = paintAll(renderer, LAYERS.slice(0, n)).then(() => { if (was) stale.push(was.color, was.relief); }); };
+// The first pictures, once no map shows them any more
+export const dropStale = () => { for (const t of stale.splice(0)) t.renderTarget?.dispose(); };
+async function paintAll(renderer, LAYERS) {
   const S = settings.quality === 'low' ? 512 : 1024, sharp = { low: 2, mid: 4, high: 8 }[settings.quality], gl = renderer.getContext(), pack = renderer.extensions.has('EXT_color_buffer_float'), deep = pack || renderer.extensions.has('EXT_color_buffer_half_float'); // pack: colour, roughness and height share one picture. With two pictures Windows prepares every painter again when it draws, one after the other: four seconds more on the first visit
   const seedy = new Uint8Array(256 * 256 * 4); let s = 9; for (let i = 0; i < seedy.length; i++) { s = Math.imul(s ^ (s >>> 15), 2246822519) + 1013904223 | 0; seedy[i] = (s >>> 11) & 255; } const rnd = new THREE.DataTexture(seedy, 256, 256); rnd.needsUpdate = true;
   const layered = o => { const t = new THREE.WebGLArrayRenderTarget(S, S, LAYERS.length, { depthBuffer: false }); Object.assign(t.texture, { generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, ...o }); return t; };
@@ -99,32 +125,45 @@ async function paintAll(renderer) {
     renderer.setRenderTarget(null); renderer.autoClear = auto; gl.flush(); await new Promise(r => setTimeout(r, 0));
   }
   for (const t of [color, relief]) { renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, renderer.properties.get(t.texture).__webglTexture); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); } renderer.state.unbindTexture();
-  for (const o of [rough, rnd, both, second, quad, sheet, ...jobs]) o.dispose(); done = { color: color.texture, relief: relief.texture };
+  for (const o of [rough, rnd, both, second, quad, sheet, ...jobs]) o.dispose(); done = { color: color.texture, relief: relief.texture }; color.texture.renderTarget = color; relief.texture.renderTarget = relief;
 }
 
 // --- the material of the map ---
 const VERTEX = /* glsl */`
-invariant gl_Position; attribute vec4 rim; attribute float look; varying vec3 vWorld; varying vec2 vTex; varying vec4 vRim; varying vec3 vFace; varying float vLook;
-void main() { vTex = uv; vRim = rim; vLook = look; vFace = normal; vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+invariant gl_Position; attribute vec4 rim; attribute float look; varying vec3 vWorld;
+#ifdef TINT
+attribute vec4 tint; varying vec4 vTint; // here rim comes in steps of 5 mm
+#endif
+ varying vec2 vTex; varying vec4 vRim; varying vec3 vFace; varying float vLook;
+void main() { vTex = uv; vRim = rim; vLook = look; vFace = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+#ifdef TINT
+  vTint = tint * tint * 4.; vRim = rim * .005;
+#endif
 #ifdef USE_FOG
   vFogDepth = -mvPosition.z;
 #endif
 }`;
 const FRAGMENT = /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray uColor, uRelief; uniform sampler2D uGrime; uniform float uMetres[${LAYERS.length}]; varying vec3 vWorld; varying vec2 vTex; varying vec4 vRim; varying vec3 vFace; varying float vLook;
+#ifdef TINT
+varying vec4 vTint;
+#endif
 #include <common>
 #include <fog_pars_fragment>
 ${SKY}${SUN}
 void main() {
   #ifdef LITE
-  vec4 A = texture(uColor, vec3(vTex, vLook)), B = vec4(.5, .5, .72, .5);
+  vec4 A = texture(uColor, vec3(vTex, vLook), uClear), B = vec4(.5, .5, .72, .5);
 #else
-  vec4 A = texture(uColor, vec3(vTex, vLook)), B = texture(uRelief, vec3(vTex, vLook));
+  vec4 A = texture(uColor, vec3(vTex, vLook), uClear), B = texture(uRelief, vec3(vTex, vLook), uClear);
+#endif
+#ifdef TINT
+  A = vec4(A.rgb * vTint.rgb, clamp(A.a * vTint.a, .06, 1.));
 #endif
   vec3 c = A.rgb, to = cameraPosition - vWorld; float rough = A.a, dist = length(to), side = 1. - step(.7, abs(vFace.y)); vec3 v = to / dist; vec2 slope = B.xy * 2. - 1.; float hollow = B.z;
 #ifndef LITE
   // fine grain, only close to the eye
-  if (dist < 5.) { float k = min(1., 1.6 - dist * .32); vec4 g = textureLod(uRelief, vec3(vTex * uMetres[int(vLook + .5)] * ${(1 / METRES.grain).toFixed(3)}, ${(LAYERS.length - 1).toFixed(1)}), max(0., log2(dist * 1.6))); slope += (g.xy * 2. - 1.) * k * .8; c *= 1. + (g.a - .5) * k * .55; }
+  if (dist < 5.) { float k = min(1., 1.6 - dist * .32); vec4 g = textureLod(uRelief, vec3(vTex * uMetres[int(vLook + .5)] * ${(1 / METRES.grain).toFixed(3)}, ${GRAIN.toFixed(1)}), max(0., log2(dist * 1.6))); slope += (g.xy * 2. - 1.) * k * .8; c *= 1. + (g.a - .5) * k * .55; }
 #endif
   // large stains break the repeating picture, dirt gathers at the foot of walls, rain runs down from their tops
   vec4 g1 = texture2D(uGrime, mix(vWorld.xz * .043, vec2(vWorld.x + vWorld.z, vWorld.y * .3) * .13, side)); c *= mix(.70, 1.24, g1.r); c = mix(c, vec3(dot(c, vec3(.34))) * vec3(1.05, 1., .92), smoothstep(.45, .8, g1.g) * .22);
@@ -148,8 +187,8 @@ void main() {
 }`;
 // Call only after paintSurfaces is done
 // lite: the same colours without relief and highlights, for weak graphics cards
-export function mapMaterial(lite = false) {
-  const { color, relief } = done; U.uGrime.value ??= grime(); return new THREE.ShaderMaterial({ fog: true, defines: lite ? { LITE: 1 } : {}, vertexShader: VERTEX.replace('void main() {', '#include <fog_pars_vertex>\nvoid main() {'), fragmentShader: FRAGMENT, uniforms: { ...U, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 100 }, fogDensity: { value: 0 }, uColor: { value: color }, uRelief: { value: relief }, uMetres: { value: LAYERS.map(n => METRES[n]) } } });
+export function mapMaterial(lite = false, tint = false) {
+  const { color, relief } = done; U.uGrime.value ??= grime(); return new THREE.ShaderMaterial({ fog: true, defines: { ...(lite && { LITE: 1 }), ...(tint && { TINT: 1 }) }, vertexShader: VERTEX.replace('void main() {', '#include <fog_pars_vertex>\nvoid main() {'), fragmentShader: FRAGMENT, uniforms: { ...U, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 100 }, fogDensity: { value: 0 }, uColor: { value: color }, uRelief: { value: relief }, uMetres: { value: LAYERS.map(n => METRES[n]) } } });
 }
 // Only the depth of the map, drawn before everything else, so no pixel of a hidden wall is ever worked out. The same sum as above, to the last bit.
 export const depthOnly = new THREE.ShaderMaterial({ colorWrite: false, vertexShader: 'invariant gl_Position; void main() { vec4 w = modelMatrix * vec4(position, 1.); vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition; }', fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' });

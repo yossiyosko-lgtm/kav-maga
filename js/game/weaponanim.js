@@ -17,15 +17,15 @@ export function reloadPose(d, t, empty) {
   if (t > .62) p.mag = [0, 0, 0];
   if (empty && d.turnBolt) { p.l = t > .62 ? mix(d.magAt, d.fore, ease(t, .62, .76)) : hand; p.lk = t > .62 ? 1 - ease(t, .62, .74) : reach; return t > .7 ? { ...p, ...turnBolt(d, (t - .7) / .29) } : p; }
   if (empty) {
-    const open = d.slide * (1 - ease(t, .855, .885)), handle = sum(d.charge, [0, 0, open]); p.bolt = open / d.slide;
-    if (t > .62) { hand = mix(d.magAt, handle, ease(t, .64, .78)); if (t > .88) { hand = mix(sum(d.charge, [-.02, .01, d.slide]), d.fore, ease(t, .89, 1)); p.lk = 1 - ease(t, .89, .98); } if (t > .85) p.kick = Math.max(p.kick, Math.sin(Math.PI * clamp((t - .85) / .08)) * .7); }
+    const open = (d.slide || .05) * (d.handle ? ease(t, .765, .84) : 1) * (1 - ease(t, .855, .885)), handle = sum(d.charge, d.release ? [.008 * ease(t, .8, .86), 0, 0] : [0, 0, open]); // a knob is pulled first; a catch is only pressed p.bolt = open / (d.slide || .05);
+    if (t > .62) { hand = mix(d.magAt, handle, ease(t, .64, .78)); if (t > .88) { hand = mix(sum(d.charge, [-.02, .01, d.release ? 0 : d.slide || .05]), d.fore, ease(t, .89, 1)); p.lk = 1 - ease(t, .89, .98); } if (t > .85) p.kick = Math.max(p.kick, Math.sin(Math.PI * clamp((t - .85) / .08)) * .7); }
   } else if (t > .62) { hand = mix(d.magAt, d.fore, ease(t, .68, .9)); p.lk = 1 - ease(t, .7, .88); }
   p.l = hand; return p;
 }
 // One shell pushed into the tube
-export function shellPose(d, t) {
+export function shellPose(d, t, empty) {
   const p = rest(d), low = sum(d.magAt, [-.09, -.3, .16]), up = ease(t, .12, .46), push = ease(t, .46, .64), down = ease(t, .72, 1);
-  p.l = mix(sum(mix(low, d.magAt, up), [0, 0, -.055 * push]), low, down); p.mag = t < .66 ? sub(p.l, d.magAt) : null; p.lk = 1; p.kick = Math.sin(Math.PI * clamp((t - .54) / .2)) * .6; return p;
+  p.l = mix(sum(mix(low, d.magAt, up), [0, 0, -.055 * push]), low, down); p.mag = t < .66 ? sub(p.l, d.magAt) : null; p.lk = 1; p.kick = Math.sin(Math.PI * clamp((t - .54) / .2)) * .6; if (empty && !d.pump) p.bolt = 1; return p;
 }
 // Pump: the left hand slides the fore-end. k runs 0..1.
 export function pump(d, k) { const p = rest(d), b = ease(k, .08, .42) * (1 - ease(k, .52, .9)); p.bolt = b; p.l = sum(d.fore, [0, 0, d.slide * b]); p.kick = -b * .5; p.mag = null; return p; }
@@ -35,6 +35,6 @@ export function turnBolt(d, k) {
   const on = ease(k, 0, .14) * (1 - ease(k, .86, 1)); return { r: mix(d.grip, sum(knob, [.012, -.012, .02]), on), rk: on, twist: a, bolt, tilt: on * .25, kick: 0 };
 }
 export function movePart(gun, p) {
-  const d = gun.userData, { mag, bolt } = d.parts; mag.visible = !!p.mag && (gun.userData.id !== 'raam' || p.shell === true); if (p.mag) mag.position.set(...p.mag);
+  const d = gun.userData, { mag, bolt } = d.parts; mag.visible = !!p.mag && (!d.tube || p.shell === true); if (p.mag) mag.position.set(...p.mag);
   if (!bolt) return; const s = Math.sin(p.twist), c = Math.cos(p.twist); bolt.position.set(d.bore * s, d.bore * (1 - c), d.slide * p.bolt); bolt.rotation.z = p.twist; // turns around the bore
 }

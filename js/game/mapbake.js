@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { picture } from './mapfiles.js';
 import { Solid, arrange, TWO, SEE, SOFT } from './solid.js';
-import { Nav } from './nav.js';
+import { Nav } from '../sim/nav.js';
 const LIB = 'https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/', V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const FORMAT = 1, LIMIT = 1000; // metres: positions travel over the network within 655 m of the middle
 let last = 0; const breathe = async () => { if (performance.now() - last < 40) return; await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); last = performance.now(); };

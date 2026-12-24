@@ -1,3 +1,4 @@
+import { assignRole, resetRescue, squadWeapon } from '../core/roles.js';
 import { NADES } from '../core/rules.js';
 import { SPEED } from './flight.js';
 const dirOf=(y,x)=>new Vector3(-Math.sin(y)*Math.cos(x),Math.sin(x),-Math.cos(y)*Math.cos(x));
@@ -13,7 +14,7 @@ import { build } from '../core/attachments.js';
 import { WEAPONS } from '../core/weapons.js';
 const V = (...a) => new Vector3(...a), { lerp, clamp } = MathUtils;
 export class Battle extends Simulation {
-  constructor(world, {seed=1, size=3, mode='tdm', difficulty='normal', humans=[], weapons=['shaham','shaham','tzira'], onEvent=()=>{}}={}) {
+  constructor(world, {seed=1, size=3, mode='tdm', difficulty='normal', humans=[], weapons=null, onEvent=()=>{}}={}) {
     super();
     this.world=world; this.random=seeded(seed); this.difficulty=difficulty;
     this.modeId=mode; this.mode=MODES[mode]; this.event=onEvent;
@@ -22,8 +23,8 @@ export class Battle extends Simulation {
     for (const team of ['a','b']) for(let i=0;i<size;i++) {
       const n=this.players.length+1, human=humans.find(h=>h.n===n);
       const id=human?.id ?? n, bot=!human, name=String(id), mine=true;
-    const p = { n, id, name, remote: !bot && !mine, src: {}, buf: [], life: 0, low: 0, slot: 0, pitch: 0, respawn: 0, guns: [], team, bot, kills: 0, deaths: 0, score: 0, vel: V(), hp: HEALTH, armor: 0, kits: 0, frag: 0, smoke: 0, heal: 0, yaw: 0, alive: false, cap: this.world.capsule(this.world.spawns[team][0]), seenUntil: 0, hurtAt: -9, shield: 0 };
-      p.load=human?.load ?? [[this.pick(weapons)]];
+    const p = { n, id, name, remote: !bot && !mine, src: {}, buf: [], life: 0, down: 0, saving: null, saveProgress: 0, low: 0, slot: 0, pitch: 0, respawn: 0, guns: [], team, bot, kills: 0, deaths: 0, score: 0, vel: V(), hp: HEALTH, armor: 0, kits: 0, frag: 0, smoke: 0, heal: 0, yaw: 0, alive: false, cap: this.world.capsule(this.world.spawns[team][0]), seenUntil: 0, hurtAt: -9, shield: 0 };
+      p.load=human?.load ?? [[weapons ? this.pick(weapons) : bot ? squadWeapon(this.players,team) : 'shaham']];
       p.pose=new Pose(this.random(),this.random()*9);
       this.players.push(p);
     }
@@ -31,6 +32,7 @@ export class Battle extends Simulation {
   }
   size(id) { return WEAPONS[id].mag; }
   fresh() {
+    this.supplies = [];
     this.phase='countdown'; this.countdown=3; this.pause=0; this.time=this.mode.time;
     this.flags=this.modeId==='dom'?['a','b','c'].map(id=>this.flag(id)):[];
     this.drops=new Packs(this); this.gear=new Equipment(this); this.bots.calm();
@@ -45,6 +47,7 @@ export class Battle extends Simulation {
   nextRound() { this.round++; this.fresh(); }
   finish(winner) { this.phase='ended'; this.winner=winner; this.event('end',winner); }
   spawn(p) {
+    resetRescue(p);
     const list = this.world.spawns[p.team], foes = this.players.filter(q => q.alive && q.team !== p.team);
     const best = [...list].sort(() => this.random() - .5).sort((x, y) => Math.min(99, ...foes.map(f => f.cap.start.distanceTo(y))) - Math.min(99, ...foes.map(f => f.cap.start.distanceTo(x))));
     const free = best.find(s => !this.players.some(q => q !== p && q.alive && q.cap.start.distanceTo(s) < 1.2)) ?? best[0];
@@ -57,6 +60,7 @@ export class Battle extends Simulation {
       pitch:0,hp:HEALTH,armor:0,shield:this.now+1.2,hurtAt:-9,ground:true,kits:p.bot?1:KITS,
       heal:0,frag:1,smoke:1,slot:0,boss:null,lean:0,vel:V(),respawn:0});
     p.guns=p.load.map(([id,saved])=>{const w=build(id,saved);return {id,w,mag:w.mag,reserve:w.start,anchors:grips[id](w.picks)};});
+    assignRole(p);
     if(p.bot)this.bots.reset(p);
     this.posePlayer(p);
   }
@@ -64,9 +68,10 @@ export class Battle extends Simulation {
     const gun=p.guns[p.slot], w=gun.w;
     if(p.bot) {
       p.engaged=!!p.foe||p.alert; p.sprint=!p.engaged&&p.vel.length()>5;
-      p.low=lerp(p.low,p.crouching&&Math.hypot(p.vel.x,p.vel.z)<3?.8:0,1-Math.exp(-9*STEP));
+      if (!p.down) p.low=lerp(p.low,p.crouching&&Math.hypot(p.vel.x,p.vel.z)<3?.8:0,1-Math.exp(-9*STEP));
     }
-    p.pose.pose({feet:this.feet(p),yaw:p.yaw,pitch:p.pitch,vel:p.vel,ground:p.ground,crouch:p.low,
+    if (p.bot && this.phase !== 'live') this.measureBarrel(p);
+    p.pose.pose({lie:this.lyingSpace(p),down:p.down,saving:p.saving,saveProgress:p.saveProgress,block:p.block,feet:this.feet(p),yaw:this.poseYaw(p),pitch:p.pitch,vel:p.vel,ground:p.ground,crouch:p.low,
       lean:p.lean,slide:p.slide>0,engaged:p.engaged,sprint:p.sprint,toss:clamp((this.now-(p.tossedAt??-9))/.5,0,1),
       reload:p.heal>0?Math.min(.99,1-p.heal/HEAL):p.reload>0?1-p.reload/w.reload:0,empty:!gun.mag},STEP,gun.anchors);
     p.zones=p.pose.zones;
@@ -79,9 +84,15 @@ export class Battle extends Simulation {
     if(p.bot&&by&&by!==p)this.bots.hurt(p,by);
     this.event('damage',p,by,weapon,zone==='head');
     if(p.hp<=0) {
-      this.drops.add(p); this.scoreKill(p,by,weapon,zone==='head');
-      this.event('kill',p,by,weapon,zone==='head');
+      if (this.enterDown(p,by,weapon,zone==='head')) return;
+      this.kill(p,by,weapon,zone==='head');
     }
+  }
+  kill(p,by,weapon,head) {
+    ({by,weapon,head}=this.killCredit(p,by,weapon,head));
+    this.drops.add(p);
+    this.scoreKill(p,by,weapon,head);
+    this.event('kill',p,by,weapon,head);
   }
   shoot(by,from,dir,w) {
     const h=this.trace(by,from,dir);
@@ -97,9 +108,9 @@ export class Battle extends Simulation {
     m.arm=null; m.swap=.36; m.lastShot=-9;
   }
   fire(p,g,w,ads) {
-    g.mag--; p.lastShot=this.now; p.seenUntil=this.now+1.5; p.shield=0;
+    g.mag--; p.lastShot=this.now; p.seenUntil=Math.max(p.seenUntil,this.now+1.5); p.shield=0;
     this.bots.noise(p,w.noise);
-    if(w.shell||w.dmg>60)p.cycleAt=this.now+(w.shell?.3:.55);
+    if(w.manual)p.cycleAt=this.now+(w.shell?.3:.55);
     for(let i=0;i<w.pellets;i++)this.shoot(p,this.eye(p),this.spreadRay(p),w);
     this.recoil(p,w,ads); p.bloom=Math.min(3,p.bloom+.6); p.recoil=1; p.shots++;
     this.event('shot',p,g.id);
@@ -109,20 +120,27 @@ export class Battle extends Simulation {
     const dt=STEP; this.now+=dt;
     if(this.phase==='countdown' && (this.countdown-=dt)<=0)this.phase='live';
     const live=this.phase==='live';
+    if(live)this.abilityStep(dt);
     if(live&&!this.pause)this.time=Math.max(0,this.time-dt);
     for(const p of this.players) {
       if(!p.alive) {
+        if (!inputs.get(p.n)?.down('Space')) p.waitForSpaceRelease = false;
         p.respawn-=dt;
-        if(!this.mode.rounds && (p.respawn<=0 || (!p.bot&&p.respawn<3.4&&inputs.get(p.n)?.hit('Space'))))this.spawn(p);
+        if(!this.mode.rounds && (p.respawn<=0 || (!p.bot&&!p.waitForSpaceRelease&&p.respawn<3.4&&inputs.get(p.n)?.hit('Space'))))this.spawn(p);
         continue;
       }
-      if(p.bot) { if(live)this.bots.update(p,dt); }
+      if(live && p.down) this.tickDown(p,dt,inputs.get(p.n));
+      if(!p.alive) continue;
+      if(p.bot) {
+        if(live && p.down) this.move(p,V(),0,dt,false);
+        else if(live) this.bots.update(p,dt);
+      }
       else {
         this.me=p;
         this.control(p,dt,inputs.get(p.n)??idle,live,1);
         this.me=null;
       }
-      if(p.alive&&this.now-p.hurtAt>REST)p.hp=Math.max(p.hp,Math.min(Math.ceil(p.hp/PART)*PART,p.hp+MEND*dt));
+      if(p.alive&&!p.down&&this.now-p.hurtAt>REST)p.hp=Math.max(p.hp,Math.min(Math.ceil(p.hp/PART)*PART,p.hp+MEND*dt));
       if(p.alive)this.posePlayer(p);
     }
     if(live)this.updateFlags(dt);
