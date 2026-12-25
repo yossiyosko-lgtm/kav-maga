@@ -96,11 +96,11 @@ function material(stacks, { set, kind, two }, lite) {
 const shade = (stacks, set) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: `${HEAD} varying vec2 vTex; flat varying vec2 vLook; void main() { vTex = uv; vLook = look; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fragmentShader: 'precision highp sampler2DArray; uniform sampler2DArray uColor; varying vec2 vTex; flat varying vec2 vLook; void main() { if (texture(uColor, vec3(vTex, vLook.x)).a < .5) discard; gl_FragColor = vec4(1.); }', uniforms: { uColor: { value: stacks.sets[set].color } } });
 
 // --- pictures, packed by the graphics card
-const FULL = '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }', SPREAD = `#version 300 es
+export const FULL = '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }', SPREAD = `#version 300 es
 precision highp float; uniform highp sampler2D t; uniform int kind; out vec4 o; float code(float v) { return v <= .0031308 ? v * 12.92 : 1.055 * pow(v, 1. / 2.4) - .055; }
 void main() { ivec2 p = ivec2(gl_FragCoord.xy); int h = textureSize(t, 0).x; vec4 c = texelFetch(t, p, 0); o = kind == 0 ? vec4(c.rgb, 1.) : kind == 1 ? vec4(c.rgb, code(texelFetch(t, p + ivec2(0, h), 0).g)) : vec4(texelFetch(t, p + ivec2(0, h * 2), 0).g, texelFetch(t, p + ivec2(0, h), 0).g, 0., c.g); }`;
 // Sixteen pixels become two colours and sixteen choices between them. DXT1 writes two blocks into one number of 128 bits, DXT5 one block with its own alpha.
-const SQUEEZE = `#version 300 es
+export const SQUEEZE = `#version 300 es
 precision highp float; precision highp int; uniform highp sampler2D t; uniform int level; uniform float boost; out uvec4 o;
 #ifdef SRGB
 vec3 code(vec3 v) { return mix(1.055 * pow(max(v, 1e-6), vec3(1. / 2.4)) - .055, v * 12.92, vec3(lessThanEqual(v, vec3(.0031308)))); }

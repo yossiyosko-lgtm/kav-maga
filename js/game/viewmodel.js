@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { armsOf, kitOf } from './cast.js';
 import { settings } from '../core/settings.js';
-import { weaponModel } from './models.js';
+import { weaponModel, closeUp } from './models.js';
 import { U } from './light.js';
 import { model } from './gear.js';
 import { rest, reloadPose, shellPose, pump, turnBolt, movePart, ease } from './weaponanim.js';
@@ -29,7 +29,7 @@ export class ViewModel {
   // Waves with the left hand. Only a character with bare hands of its own does it.
   greet() { if (!this.kit || this.waving >= 0 || this.busy || this.hands || !this.root.visible) return false; this.waving = 0; return true; }
   // now = true puts it straight in the hands (after a respawn)
-  equip(id, picks, now) { const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
+  equip(id, picks, now) { closeUp(id); const g = weaponModel(id, picks); this.inspect = -1; if (this.gun && !now) this.next = g; else this.take(g); }
   take(g) { if (this.gun) this.root.remove(this.gun); this.gun = g; this.next = null; g.renderOrder = FIRST; this.root.add(front(g)); this.flash.position.set(0, g.userData.bore, g.userData.muzzle - .02); }
   look(dx, dy, dt) { const k = Math.min(1, dt * 12); this.swayX = lerp(this.swayX, clamp(dx * .0011, -.05, .05), k); this.swayY = lerp(this.swayY, clamp(dy * .0011, -.05, .05), k); }
   hide() { for (const k in this.props) this.props[k].visible = false; this.root.visible = this.arms.group.visible = this.dot.visible = false; this.inspect = -1; }
@@ -60,7 +60,7 @@ export class ViewModel {
     const ph = m.stride * Math.PI, bx = Math.sin(ph) * (.015 + this.run * .022) * this.bob * (1 - ads * .92), by = -Math.abs(Math.cos(ph)) * (.013 + this.run * .014) * this.bob * (1 - ads * .92), breath = Math.sin(now * 1.6) * .0022 * (1 - ads * .8) * (1 - this.low * .5);
     const dn = Math.max(this.away * 1.6, this.next ? ease(1 - (m.swap - LIFT) / (SWAP - LIFT), 0, 1) : ease(m.swap / LIFT, 0, 1)), up = m.mantle ? Math.sin(Math.PI * m.mantle.t) : 0, slide = m.slide > 0 ? 1 : 0; this.sl = damp(this.sl ?? 0, slide, 12, dt);
     const t = this.tilt, low = this.low * free * (1 - t), r = this.run * (1 - t), k = this.wall * free * (1 - t), q = this.show, turn = this.inspect >= 0 ? this.inspect : 0, a1 = q * ease(turn, 0, .3) * (1 - ease(turn, .42, .62)), a2 = q * ease(turn, .45, .66) * (1 - ease(turn, .86, 1)), hold = d.pistol ? .02 : 0;
-    this.root.position.set(lerp(.17 - hold, 0, ads) + bx - this.swayX * (1 - ads * .7) - r * .035 - low * .035 - t * .05 - (a1 + a2) * .07, lerp(-.185 + hold, -d.line * S, ads) + by + breath + this.swayY * (1 - ads * .7) + t * .035 - dn * .32 - r * .045 - up * .3 - m.dip * .05 - this.dip + low * .022 - this.air * .0045 * free + (a1 + a2) * .05 - k * .03, lerp(-.5, d.pistol ? -.44 : -.3, ads) + sp.z + k * .17 + r * .05 + low * .035 + this.kick * .012 + (a1 + a2) * .04);
+    this.root.position.set(lerp(.17 - hold, 0, ads) + bx - this.swayX * (1 - ads * .7) - r * .035 - low * .035 - t * .05 - (a1 + a2) * .07, lerp(-.185 + hold, -d.line * S, ads) + by + breath + this.swayY * (1 - ads * .7) + t * .035 - dn * .32 - r * .045 - up * .3 - m.dip * .05 - this.dip + low * .022 - this.air * .0045 * free + (a1 + a2) * .05 - k * .03, lerp(-.5, d.eye ?? (d.pistol ? -.38 : -.2), ads) + sp.z + k * .17 + r * .05 + low * .035 + this.kick * .012 + (a1 + a2) * .04);
     this.root.rotation.set(sp.x + k * .85 + t * .2 - dn * .95 - r * .3 + this.air * .008 * free + this.kick * .035 + a1 * .15 + a2 * .1, sp.y + k * .3 + this.swayX * 1.2 + r * (.62 + Math.sin(ph) * .06) + t * .2 + a1 * .75 - a2 * .3, sp.r + k * .2 - s.lean * .1 * free - t * (w.shell ? .7 : .42) + r * .15 - this.swayX * 1.5 - this.strafe * .035 * free + low * .13 + this.sl * .3 * free + dn * .25 - a1 * .5 + a2 * .75);
     // the left hand leaves the weapon for a bandage or a grenade, and the weapon sinks aside
     const since = now - m.tossed, item = m.heal > 0 || saving ? 'kit' : m.arm || (since < .34 ? m.threw : null); this.hands = damp(this.hands, item ? 1 : 0, 12, dt); if (this.hands < .01) this.hands = 0; if (item) this.item = item;

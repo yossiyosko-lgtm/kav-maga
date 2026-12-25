@@ -2,7 +2,7 @@
 // soldier each stop the game for a moment, because the browser builds a program for the card only when it is first drawn.
 import * as THREE from 'three';
 import { Match } from './match.js';
-import { weaponModel } from './models.js';
+import { weaponModel, closeUp } from './models.js';
 import { dress } from './cast.js';
 import { WEAPONS } from '../core/weapons.js';
 import { settings } from '../core/settings.js';
@@ -20,7 +20,7 @@ export async function warm(world, hud) {
     const at = camera.position.clone().add(camera.getWorldDirection(V()).multiplyScalar(4)), up = V(0, 1, 0), dir = V(0, 0, 1);
     m.fx.impact(at, up, dir, true); m.fx.body(at, dir); m.fx.blast(at.clone()); m.fx.smoke(at, up); m.fx.flash(at); m.fx.tracer(camera.position, at); m.fx.casing(at.clone(), V(), -9, 0xffffff, 1);
     m.gear.clouds.push({ pos: at.clone(), full: 2, floor: at.y - 1, t: 1, r: 2, at: 0 }); for (const kind of ['frag', 'smoke']) m.gear.add(m.me, kind, at, V()); m.gear.aim(camera.position.clone(), V(0, 2, -5), .5); m.drops.add(m.me); m.update(1 / 60, still);
-    for (const id in WEAPONS) { const g = weaponModel(id, settings.builds[id]), s = weaponModel(id, null, true); m.vm.root.add(g); m.root.add(s); s.position.copy(at); } // shapes of all weapons, for the hands and for others
+    closeUp(settings.secondary); closeUp(settings.primary); for (const id in WEAPONS) { const g = weaponModel(id, settings.builds[id]), s = weaponModel(id, null, true); m.vm.root.add(g); m.root.add(s); s.position.copy(at); } // shapes of all weapons, for the hands and for others
     const { looks, pack } = world.map.userData; if (looks) m.root.add(new THREE.Mesh(looks.mesh.geometry, looks.lite)); if (pack) for (const l of pack.looks.values()) m.root.add(new THREE.Mesh(pack.root.children[0].geometry, l.lite));
     for (const p of m.players) if (p.body) { m.root.add(p.body.group); p.body.group.visible = true; }
     scene.traverse(o => { if (o.name === 'mesh_shadow') return; seen.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });

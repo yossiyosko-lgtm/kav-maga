@@ -34,8 +34,9 @@ const held = new Set();
 const hold = (code, on) => { if (on === held.has(code)) return; if (on) { held.add(code); api.keys.add(code); } else { held.delete(code); api.keys.delete(code); } };
 const tap = code => { api.press(code); setTimeout(() => api.lift(code), 90); };
 // How far the view turns: a slow finger is exact, a quick one turns farther. Near an enemy in sight it turns more slowly, because a thumb is less exact than a mouse.
-function drag(l, e) {
-  const dx = e.clientX - l.x, dy = e.clientY - l.y, ms = Math.max(1, e.timeStamp - l.t), v = Math.hypot(dx, dy) / ms, k = 2.5 * settings.touchSens / settings.sens * (1 + Math.min(1, v / 1.6) * .6) * (prey?.slow ?? 1);
+// firm: the finger that holds the sight (settings.touchAim). It has a sensitivity of its own and is slowed only half as much, so it can follow a running enemy.
+function drag(l, e, firm = false) {
+  const dx = e.clientX - l.x, dy = e.clientY - l.y, ms = Math.max(1, e.timeStamp - l.t), v = Math.hypot(dx, dy) / ms, k = 2.5 * settings.touchSens / settings.sens * (1 + Math.min(1, v / 1.6) * .6) * (firm ? settings.touchAimSens * (1 + (prey?.slow ?? 1)) / 2 : prey?.slow ?? 1);
   l.x = e.clientX; l.y = e.clientY; l.t = e.timeStamp; gone.x += dx * k; gone.y += dy * k * .85;
 }
 // Where everything lies: how far its middle is from the side and the edge it belongs to, and how big it is, in units that grow with the screen.
@@ -43,7 +44,7 @@ function drag(l, e) {
 const HOME = { stick: { r: false, t: false, x: 116, y: 106, s: 128 } }, ALWAYS = ['pause', 'board', 'wave', 'follow', 'go']; let draft = null, stickRight = false, stickSize = 1;
 const unit = () => Math.max(.8, Math.min(1.25, Math.min(innerWidth, innerHeight) / 390)) * settings.touchSize, node = id => id === 'stick' ? pad.firstChild : B[id];
 const rims = () => { const c = getComputedStyle(pad), n = k => parseFloat(c[k]) || 0; return { l: n('paddingLeft'), r: n('paddingRight'), t: n('paddingTop'), b: n('paddingBottom') / 2 }; }; // the notch and the rounded corners
-const where = id => ({ k: 1, off: false, ...HOME[id], ...(draft ?? settings.touchLayout)[id] });
+const holding = () => settings.touchAim === 'hold', where = id => ({ k: 1, off: id === 'fire2' && !holding(), ...HOME[id], /* a thumb that holds the sight cannot also shoot, so then there is a second trigger for the other hand */ ...(draft ?? settings.touchLayout)[id] });
 function place(id) {
   const p = where(id), n = node(id), u = unit(), e = rims(), s = HOME[id].s * p.k, fit = (v, room) => Math.max(s / 2, Math.min(room / u - s / 2, v)); // never outside, also on a smaller screen than the one it was arranged on
   n.style.setProperty('--x', fit(p.x, innerWidth - e.l - e.r).toFixed(1)); n.style.setProperty('--y', fit(p.y, innerHeight - e.t - e.b).toFixed(1)); n.style.setProperty('--s', s.toFixed(1)); for (const [c, on] of [['at-right', p.r], ['at-left', !p.r], ['at-top', p.t], ['at-foot', !p.t], ['is-off', p.off]]) n.classList.toggle(c, on);
@@ -52,7 +53,7 @@ function place(id) {
 // For js/ui/arrange.js
 export const layout = {
   ids: () => Object.keys(HOME), where, name: id => id === 'stick' ? 'מקל התנועה' : B[id].ariaLabel, needed: id => id === 'pause' || id === 'stick', node,
-  open() { letGo(); draft = structuredClone(settings.touchLayout); pad.hidden = box.hidden = false; for (const n of [pad, box]) n.classList.add('edit'); for (const id in HOME) { node(id).hidden = false; place(id); } },
+  open() { letGo(); draft = structuredClone(settings.touchLayout); pad.hidden = box.hidden = false; for (const n of [pad, box]) { n.classList.add('edit'); for (const c of ['is-dead', 'is-hurt', 'is-board']) flag(n, c, false); } for (const id in HOME) { node(id).hidden = false; place(id); } }, // also after a death, when the match had put most of them away
   change(id, o) { draft[id] = { ...draft[id], ...o }; place(id); },
   // the middle goes to this point of the screen, and from then on it belongs to the side and the edge that are nearer
   move(id, px, py) { const u = unit(), e = rims(), r = px > innerWidth / 2, t = py < innerHeight / 2, round = v => Math.round(v * 10) / 10; layout.change(id, { r, t, x: round((r ? innerWidth - e.r - px : px - e.l) / u), y: round((t ? py - e.t : innerHeight - e.b - py) / u) }); },
@@ -67,16 +68,17 @@ export const layout = {
 function button(id, label, x, y, size, o = {}, side = 'right') {
   const b = B[id] = el('button', { type: 'button', tabIndex: -1, className: 't-' + id, ariaLabel: label }); if (P[o.icon ?? id]) b.append(icon(o.icon ?? id)); else b.append(el('span', {}, label)); if (o.text) b.append(el('span', {}, o.text)); if (o.count) b.append(b.count = el('b'));
   if (o.fixed) { b.style.setProperty('--x', x); b.style.setProperty('--y', y); b.style.setProperty('--s', size); b.classList.add(side === 'wide' ? 'wide' : 'at-' + side, 'at-foot'); } else HOME[id] = { r: side !== 'left', t: side === 'top', x, y, s: size }; if (ALWAYS.includes(id)) b.classList.add('always'); b.l = null; // the finger that holds it
-  b.addEventListener('pointerdown', e => { e.preventDefault(); if (b.l) return; try { b.setPointerCapture(e.pointerId); } catch { /* not a real finger */ } b.l = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }; b.classList.add('on'); o.down?.(); });
-  b.addEventListener('pointermove', e => { if (b.l && e.pointerId === b.l.id && o.look) drag(b.l, e); });
-  const end = e => { if (!b.l || e.pointerId !== b.l.id) return; b.l = null; b.classList.remove('on'); o.up?.(); }; for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, end); return b;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); if (b.l) return; try { b.setPointerCapture(e.pointerId); } catch { /* not a real finger */ } b.l = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, from: [e.clientX, e.clientY] }; b.classList.add('on'); o.down?.(); });
+  b.addEventListener('pointermove', e => { if (!b.l || e.pointerId !== b.l.id || !o.look) return; const firm = !!o.firm?.(); drag(b.l, e, firm); if (firm) b.style.translate = `${e.clientX - b.l.from[0]}px ${e.clientY - b.l.from[1]}px`; }); // that button goes along with the finger
+  const end = e => { if (!b.l || e.pointerId !== b.l.id) return; free(b); o.up?.(); }; for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(k, end); return b;
 }
+const free = b => { b.l = null; b.classList.remove('on'); b.style.translate = ''; };
 const key = code => ({ down: () => api.press(code), up: () => api.lift(code) });
 export function init(a) {
-  api = a; pad = el('div', { id: 'pad' }, el('div', { className: 'ring' }, el('i'))); const { input } = api;
+  api = a; pad = el('div', { id: 'pad' }, el('div', { className: 'ring' }, el('i'))); const { input } = api, trigger = { look: true, icon: 'fire', down: () => { firing = true; pulse = 0; input.fire = true; api.taps.add('Fire'); }, up: () => { if (B.fire.l || B.fire2.l) return; firing = false; input.fire = false; } };
   box = el('div', { id: 'buttons' },
-    button('fire', 'ירי', 122, 112, 84, { look: true, down: () => { firing = true; pulse = 0; input.fire = true; api.taps.add('Fire'); }, up: () => { firing = false; input.fire = false; } }),
-    button('aim', 'כיוון', 46, 190, 62, { look: true, down: () => { if (seen.arm) { input.aim = true; setTimeout(() => { input.aim = false; }, 120); } else input.aim = !input.aim; } }),
+    button('fire', 'ירי', 122, 112, 84, trigger), button('fire2', 'ירי ליד השנייה', 178, 292, 60, trigger, 'left'),
+    button('aim', 'כוונת', 46, 190, 62, { look: true, down: () => { if (seen.arm) { input.aim = true; setTimeout(() => { input.aim = false; }, 120); } else input.aim = holding() || !input.aim; }, up: () => { if (holding()) input.aim = false; }, firm: holding }),
     button('jump', 'קפיצה', 42, 112, 56, { ...key('Space'), look: true }), button('sit', 'ישיבה', 58, 42, 52, key('KeyC')), button('reload', 'טעינה', 124, 38, 48, key('KeyR')), button('swap', 'החלפת נשק', 184, 38, 48, { down: () => tap(seen.slot ? 'Digit1' : 'Digit2') }),
     button('frag', 'רימון רסס', 194, 158, 48, { ...grenade('KeyG'), count: true }), button('smoke', 'רימון עשן', 208, 98, 48, { ...grenade('KeyT'), count: true }), button('kits', 'חבישה', 144, 192, 50, { ...key('KeyH'), count: true }), button('gift', 'יכולת התפקיד', 104, 238, 54, key('KeyB')),
     button('left', 'הצצה שמאלה', 34, 216, 44, { down: () => bend(-1) }, 'left'), button('right', 'הצצה ימינה', 88, 226, 44, { down: () => bend(1) }, 'left'), button('wall', 'היצמדות לקיר', 146, 212, 50, key('KeyV'), 'left'),
@@ -108,7 +110,7 @@ function push(e) {
 function ring() { const r = pad.firstChild; r.classList.toggle('on', !!stick); if (stick) { r.style.left = stick.x + 'px'; r.style.top = stick.y + 'px'; } else { r.style.left = r.style.top = r.firstChild.style.transform = ''; } }
 // Everything released: a menu, a phone call, death
 export function letGo() {
-  if (!api) return; for (const c of [...held]) hold(c, false); for (const b of Object.values(B)) if (b.l) { b.l = null; b.classList.remove('on'); } if (firing || auto) api.input.fire = false; if (up) api.input.aim = false;
+  if (!api) return; for (const c of [...held]) hold(c, false); for (const b of Object.values(B)) if (b.l) free(b); if (firing || auto) api.input.fire = false; if (up) api.input.aim = false;
   stick = look = null; firing = auto = false; lean = 0; move.x = move.y = gone.x = gone.y = 0; prey = null; if (pad) ring(); }
 // The enemy nearest to the middle of the view, if he can really be seen: not through walls or smoke
 function find(match) {
@@ -124,6 +126,7 @@ export function update(match, dt, paused, sitting, mate) {
   const fight = !!match && match.phase !== 'ended' && hands(), on = fight && !paused; if (document.body.classList.contains('touch') !== fight) document.body.classList.toggle('touch', fight); if (on !== up) { up = on; pad.hidden = box.hidden = box.nextSibling.hidden = !on; if (!on) letGo(); else if (!history.state?.match) history.pushState({ match: 1 }, ''); } if (!on) return;
   const m = match.me, { input } = api, s = seen, hurt = m.down > 0, g = m.guns[m.slot]; if (turned()) { letGo(); input.dx = input.dy = 0; return; }
   s.alive = m.alive; s.slot = m.slot; s.arm = !!m.arm; if (!m.alive || hurt) { input.aim = false; lean = 0; if (!m.alive && firing) { firing = false; input.fire = false; } }
+  else if (B.aim.l && holding()) { if (!s.arm && !B.frag.l && !B.smoke.l) input.aim = true; const { x, from } = B.aim.l, far = x - from[0]; if (Math.abs(far) > 18 && (far > 0 ? x > innerWidth - 26 : x < 26)) gone.x += Math.sign(far) * 420 * settings.touchAimSens / settings.sens * dt; } // the finger reached the end of the screen: the view goes on turning
   // the stick: eight directions, and running when it is pushed all the way forward
   const d = Math.hypot(move.x, move.y), x = move.x / (d || 1), y = move.y / (d || 1), go = d > .22, run = d > .92 && y < -.72; hold('KeyW', go && y < -.38); hold('KeyS', go && y > .38); hold('KeyA', go && x < -.38); hold('KeyD', go && x > .38);
   hold('ShiftLeft', run && !input.aim || input.aim && !go && g?.w.optic === 'full'); if (run && !input.aim) lean = 0; hold('KeyQ', lean < 0); hold('KeyE', lean > 0); // a long telescope is held still by itself while one stands

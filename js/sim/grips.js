@@ -1,13 +1,13 @@
-// Only the hand anchors from the corresponding weapon model.
+// Only the hand anchors from the corresponding weapon model: the same numbers as in js/game/steel.js.
 export const grips = {
-  m16: p => ({id:'m16',grip:[0,-.09,.138],fore:p.grip==='fore'?[0,-.072,-.268]:[0,-.026,-.27],magAt:[0,-.16,-.05],charge:[-.026,-.004,.02],slide:.058,release:true,butt:.4}),
-  uzi: p => ({id:'uzi',grip:[0,-.086,.06],fore:p.grip==='fore'?[0,-.086,-.12]:[0,-.05,-.105],magAt:[0,-.17,.053],charge:[-.006,.058,-.103],slide:.066,handle:true,butt:p.grip==='light'?.3:.36}),
-  m1014: p => ({id:'m1014',grip:[0,-.092,.136],fore:p.grip==='fore'?[0,-.082,-.268]:[0,-.042,-.26],magAt:[0,-.08,-.03],charge:[.042,.012,-.002],slide:.078,tube:true,butt:.415}),
-  svd: () => ({id:'svd',grip:[0,-.094,.146],fore:[0,-.034,-.27],magAt:[0,-.105,-.075],charge:[.04,.014,-.066],slide:.078,butt:.432}),
-  m9: () => ({id:'m9',grip:[0,-.066,.052],fore:[.02,-.08,.046],magAt:[0,-.145,.07],charge:[0,.038,.064],slide:.04,butt:.5,pistol:true}),
-  shaham: p => ({ id: "shaham", slide:.06, grip: [0, -.085, .125], fore: [0, p.grip === 'fore' ? -.05 : -.03, p.grip === 'fore' ? -.33 : -.29], magAt: [0, -.17, -.07], charge: [-.045, .03, -.02], butt: .4 }),
-  tzira: p => ({ id: "tzira", slide:.05, grip: [0, -.08, .09], fore: [0, p.grip === 'fore' ? -.055 : -.03, -.225], magAt: [0, -.18, -.095], charge: [-.048, .026, -.1], butt: .34 }),
-  raam: p => ({ id: "raam", slide:.1, pump:true, grip: [0, -.045, .185], fore: [0, p.grip === 'fore' ? -.062 : -.04, -.34], magAt: [0, -.075, -.02], charge: [0, -.04, -.34], butt: .41 }),
-  ofek: p => ({ id: "ofek", slide:.08, turnBolt:true, bore:.03, grip: [0, -.085, .125], fore: [0, -.032, -.22], magAt: [0, -.1, -.05], charge: [.062, .017, .125], butt: .45 }),
-  ziz: p => ({ id: "ziz", slide:.038, grip: [0, -.07, .055], fore: [.02, -.085, .05], magAt: [0, -.165, .078], charge: [0, .045, .06], butt: .5, pistol: true }),
+  m16: p => ({ id: 'm16', slide: .058, grip: [0, -.095, .1], fore: [0, p.grip === 'fore' ? -.058 : -.022, -.25], magAt: [0, -.14, -.045], charge: [-.02, -.01, .0], release: true, butt: .4 }),
+  uzi: p => ({ id: 'uzi', slide: .066, handle: true, grip: [0, -.09, .06], fore: [0, p.grip === 'fore' ? -.07 : -.036, -.105], magAt: [0, -.19, .055], charge: [-.004, .032, -.06], butt: p.grip === 'light' ? .3 : .41 }),
+  m1014: p => ({ id: 'm1014', slide: .06, tube: true, grip: [0, -.056, .132], fore: [0, p.grip === 'fore' ? -.066 : -.034, -.29], magAt: [0, -.08, -.03], charge: [.018, .02, -.06], butt: .39 }),
+  svd: () => ({ id: 'svd', slide: .06, grip: [0, -.085, .12], fore: [0, -.016, -.3], magAt: [0, -.108, -.058], charge: [.034, .022, -.07], butt: .435 }),
+  m9: p => ({ id: 'm9', slide: .035, grip: [0, -.055, .05], fore: [.02, -.07, .044], magAt: [0, -.102, .056], charge: [0, .028, .06], butt: .5, pistol: true }),
+  shaham: p => ({ id: 'shaham', slide: .06, grip: [0, -.085, .12], fore: [0, p.grip === 'fore' ? -.046 : -.016, p.grip === 'fore' ? -.225 : -.21], magAt: [0, -.15, -.095], charge: [.034, .022, -.07], butt: .4 }),
+  tzira: p => ({ id: 'tzira', slide: .05, grip: [0, -.115, .072], fore: [0, p.grip === 'fore' ? -.064 : -.034, -.2], magAt: [0, -.18, -.11], charge: [-.03, .015, -.19], butt: .38 }),
+  raam: p => ({ id: 'raam', slide: .1, pump: true, tube: true, grip: [0, -.056, .124], fore: [0, p.grip === 'fore' ? -.08 : -.048, -.27], magAt: [0, -.075, -.02], charge: [0, -.048, -.27], butt: .385 }),
+  ofek: p => ({ id: 'ofek', bore: .029, slide: .08, turnBolt: true, grip: [0, -.05, .166], fore: [0, -.006, -.22], magAt: [0, -.066, .016], charge: [.038, .004, .04], butt: .45 }),
+  ziz: p => ({ id: 'ziz', slide: .038, grip: [0, -.045, .04], fore: [.02, -.06, .035], magAt: [0, -.096, .046], charge: [0, .034, .045], butt: .5, pistol: true }),
 };

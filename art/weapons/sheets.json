@@ -1,0 +1,24 @@
+{
+  "layers": ["shaham", "tzira", "raam", "ofek", "ziz", "m16", "uzi", "m1014", "m9", "extra"],
+  "skins": [
+    { "gun": "shaham", "mat": ".", "layer": 0, "rect": [0, 0, 1, 1], "orm": "sampler/Animated_Guns_Free_Sampler/Textures/Assault_Rifle_01" },
+    { "gun": "svd", "mat": ".", "layer": 0, "rect": [0, 0, 1, 1], "same": true },
+    { "gun": "m1014", "mat": ".", "layer": 7, "rect": [0, 0, 1, 1], "orm": "sampler/Animated_Guns_Free_Sampler/Textures/Shotgun_01", "black": true },
+    { "gun": "tzira", "mat": "Part 1", "layer": 1, "rect": [0, 0, 0.5, 0.5], "set": "mp5-a2/MP5 A2 by Gintoki1234/MP5 A2 Textures/MP5 Part 1" },
+    { "gun": "tzira", "mat": "Part 2", "layer": 1, "rect": [0.5, 0, 0.5, 0.5], "set": "mp5-a2/MP5 A2 by Gintoki1234/MP5 A2 Textures/MP5 Part 2" },
+    { "gun": "tzira", "mat": "Part 3", "layer": 1, "rect": [0, 0.5, 0.5, 0.5], "set": "mp5-a2/MP5 A2 by Gintoki1234/MP5 A2 Textures/MP5 Part 3" },
+    { "gun": "tzira", "mat": "Part 4", "layer": 1, "rect": [0.5, 0.5, 0.5, 0.5], "set": "mp5-a2/MP5 A2 by Gintoki1234/MP5 A2 Textures/MP5 Part 4" },
+    { "gun": "tzira", "mat": "Mag", "layer": 9, "rect": [0, 0, 0.5, 0.5], "set": "mp5-a2/MP5 A2 by Gintoki1234/MP5 A2 Textures/MP5 Mag" },
+    { "gun": "raam", "mat": "^Shotgun$", "layer": 2, "rect": [0, 0, 1, 1], "set": "remington-pump-action-shotgun/Remington 870 FieldMaster by Gintoki1234/Remington 870 ‘FIELDMASTER’ Textures/Shotgun" },
+    { "gun": "ofek", "mat": "accesories", "layer": 9, "rect": [0.5, 0.5, 0.25, 0.25], "arm": "bolt_action_rifle_7_62/textures/bolt_action_rifle_7_62_accesories" },
+    { "gun": "ofek", "mat": ".", "layer": 3, "rect": [0, 0, 1, 1], "arm": "bolt_action_rifle_7_62/textures/bolt_action_rifle_7_62" },
+    { "gun": "ziz", "mat": "Mag", "layer": 9, "rect": [0.75, 0.5, 0.25, 0.25], "set": "glock-19-gen-4/Glock 19 Gen 4/Glock 19 Gen 4 Textures/Glock 19 Mag and Cartridge Textures/Glock 19 Mag and Bullet Mat" },
+    { "gun": "ziz", "mat": ".", "layer": 4, "rect": [0, 0, 1, 1], "set": "glock-19-gen-4/Glock 19 Gen 4/Glock 19 Gen 4 Textures/Glock 19 Gun Textures/Glock 19 Gun Mat" },
+    { "gun": "m16", "mat": "Magazine", "layer": 9, "rect": [0, 0.5, 0.5, 0.5], "set": "m16-a4/M16 A4 by Gintoki1234/M16 A4 Textures/M16 A4 Magazine and Bullet Textures/M16 A4 Magazine And Cartridge" },
+    { "gun": "m16", "mat": "Handle", "layer": 9, "rect": [0.5, 0, 0.5, 0.5], "set": "m16-a4/M16 A4 by Gintoki1234/M16 A4 Textures/M16 A4 Carrying Handle Textures/M16 A4 Carrying Handle" },
+    { "gun": "m16", "mat": ".", "layer": 5, "rect": [0, 0, 1, 1], "set": "m16-a4/M16 A4 by Gintoki1234/M16 A4 Textures/M16 A4 Gun Textures/M16 A4 Main Body" },
+    { "gun": "uzi", "mat": "Magazine", "layer": 9, "rect": [0.5, 0.75, 0.25, 0.25], "set": "uzi/UZI by Gintoki1234/UZI Textures/UZI Magazine and Bullet Texture/UZI Magazine and Bullet" },
+    { "gun": "uzi", "mat": ".", "layer": 6, "rect": [0, 0, 1, 1], "set": "uzi/UZI by Gintoki1234/UZI Textures/UZI Gun Texture/UZI" },
+    { "gun": "m9", "mat": ".", "layer": 8, "rect": [0, 0, 1, 1], "arm": "service_pistol/textures/service_pistol" }
+  ]
+}

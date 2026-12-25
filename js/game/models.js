@@ -1,4 +1,4 @@
-// Weapon models, built in code. Barrel towards -Z, Y up, metres. Each weapon has three parts that move on their own:
+// Weapon models. Most come from files (steel.js); what the files do not have, and every weapon whose file did not arrive, is built here in code. Barrel towards -Z, Y up, metres. Each weapon has three parts that move on their own:
 // body, mag (magazine, or the shell in hand) and bolt (bolt, slide or pump). One material for everything, so a part is one draw call.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -6,39 +6,49 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { settings } from '../core/settings.js';
 import { lit } from './light.js';
 import { picks } from '../core/attachments.js';
+import { WEAPONS } from '../core/weapons.js';
 import { arsenal } from './arsenal.js';
+import { steel, loadSteel, arrived } from './steel.js';
+import { Skins, LOOK, HOME, uniforms } from './skins.js';
 
 // colour, metalness, roughness
 const MAT = { steel: [0x2c3337, .85, .34], black: [0x14181a, .4, .5], alloy: [0x3a4549, .65, .42], poly: [0x1c2123, 0, .72], tan: [0x6f5735, 0, .66], wood: [0x6b3a1b, 0, .42], brass: [0xc9973f, .95, .25], red: [0x9c2018, 0, .45], glass: [0x122a38, .9, .08], white: [0xe8eee6, 0, .5],
   matte: [0x34393c, .35, .52], park: [0x373e42, .6, .46], syn: [0x2b3033, 0, .58], alu: [0x5a6063, .7, .5], lamin: [0x5a2b13, 0, .4], leath: [0x3a2a1e, 0, .7] };
-// Metalness and roughness come from the vertices; a little noise breaks up flat surfaces.
-function paint() {
+const COLOUR = `float metal, rough; gunX = dFdx(vColor.xy); gunY = dFdy(vColor.xy); bool skin = vSurf.x < -.5;
+if (skin) { vec3 c; gunSkin(vColor, c, metal, rough); diffuseColor.rgb *= c; }
+else { float grain = n3(vAt * vec3(90., 90., 34.) + 40.); metal = vSurf.x; rough = clamp(vSurf.y + (grain - .5) * .22, .05, 1.); diffuseColor.rgb *= vColor * (.84 + .32 * grain); }`, BEND = '#include <normal_fragment_maps>\nif (skin) normal = gunBend(-vViewPosition, normal);';
+// Metalness and roughness come from the vertices; a little noise breaks up flat surfaces. A weapon from a file takes everything from its pictures (skins.js).
+function paint(u) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: .8 });
   m.onBeforeCompile = s => {
-    s.vertexShader = 'attribute vec2 surf; varying vec2 vSurf; varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vAt = position;');
-    s.fragmentShader = `varying vec2 vSurf; varying vec3 vAt;
+    Object.assign(s.uniforms, u); s.vertexShader = 'attribute vec2 surf; varying vec2 vSurf; varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vAt = position;');
+    s.fragmentShader = LOOK + `varying vec2 vSurf; varying vec3 vAt;
       float h3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1)), f.x), f.y), f.z); }\n` + s.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat grain = n3(vAt * vec3(90., 90., 34.) + 40.);\ndiffuseColor.rgb *= .84 + .32 * grain;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vSurf.y + (grain - .5) * .22, .05, 1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.x;');
+      .replace('#include <color_fragment>', COLOUR).replace('#include <normal_fragment_maps>', BEND).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;');
   };
   return m;
 }
 // The same surface for the game itself, without an environment map (light.js works out a cheap reflection of the sky)
-function paintFast() {
+function paintFast(u) {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true }); m.onBeforeCompile = s => {
-    s.vertexShader = 'attribute vec2 surf; varying vec2 vSurf; varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vAt = position;');
-    s.fragmentShader = `varying vec2 vSurf; varying vec3 vAt;
+    Object.assign(s.uniforms, u); s.vertexShader = 'attribute vec2 surf; varying vec2 vSurf; varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vAt = position;');
+    s.fragmentShader = LOOK + `varying vec2 vSurf; varying vec3 vAt;
       float h3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1)), f.x), f.y), f.z); }\n` + s.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat grain = n3(vAt * vec3(90., 90., 34.) + 40.), metal = vSurf.x, rough = clamp(vSurf.y + (grain - .5) * .22, .05, 1.); diffuseColor.rgb *= .84 + .32 * grain;');
+      .replace('#include <color_fragment>', COLOUR).replace('#include <normal_fragment_maps>', BEND);
   }; return lit(m, 'gun');
 }
-export const gunMaterial = paintFast();
+const inGame = uniforms(); let skins, plain = false; export const gunMaterial = paintFast(inGame);
+// First the shapes, then the small pictures of all of them. False when something is missing: those weapons are built in code.
+export async function loadWeapons(renderer, tell) {
+  skins = new Skins(renderer, inGame); const all = await loadSteel(tell); try { await skins.open(); } catch (e) { console.warn('weapon pictures', e); plain = true; return false; } return all;
+}
 const lensMaterial = new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: .09, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 
 class Kit {
   parts = { body: [], mag: [], bolt: [] };
+  constructor(far) { this.far = far; }
   tag = null; // the upgrade slot the next pieces belong to, for the pictures on the equipment screen
   as(slot, f) { this.tag = slot; const v = f(); this.tag = null; return v; }
   add(part, mat, g, edges) {
@@ -47,6 +57,8 @@ class Kit {
     for (let i = 0; i < n; i++) { const bevel = edges && Math.abs(nor.getX(i)) > .3 && Math.abs(nor.getX(i)) < .9, k = bevel ? 1.7 : 1; col.set([c.r * k, c.g * k, c.b * k], i * 3); surf.set([metal, bevel ? rough * .8 : rough], i * 2); } // worn edges catch the light
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('surf', new THREE.BufferAttribute(surf, 2)); g.tag = this.tag ?? (part === 'mag' ? 'mag' : null); this.parts[part].push(g); return this;
   }
+  // A part from a file (steel.js)
+  put(part, g, tag) { g.tag = tag ?? this.tag; this.parts[part].push(g); return this; }
   // Side outline [[z, y], ...] cut from a plate w thick, with bevelled edges and perhaps holes
   cut(part, mat, pts, w, x = 0, holes = []) {
     const flat = l => l.map(([z, y]) => new THREE.Vector2(z, y)), s = new THREE.Shape(flat(pts)); for (const h of holes) s.holes.push(new THREE.Path(flat(h))); const b = Math.min(.0035, w * .22), g = new THREE.ExtrudeGeometry(s, { depth: w - 2 * b, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 });
@@ -73,8 +85,8 @@ function reflex(k, y, z, part = 'body', s = 1) {
   for (const d of [-1, 1]) k.box(part, 'black', .004 * s, t * 2, .016 * s, d * w, h, z); k.box(part, 'black', w * 2 + .004 * s, .004 * s, .02 * s, 0, h + t, z).box(part, 'black', w * 2 + .004 * s, .004 * s, .016 * s, 0, h - t, z); return { line: h, dot: { z, w: w - .003, h: t - .003 } };
 }
 function scope(k, y, z0, z1, r, big) {
-  const h = y + r + .02; k.rod('body', 'black', r * .66, z0 + .05, z1 - .05, h, 0, r * .66, 20).rod('body', 'black', r * big, z0, z0 + .05, h, 0, r * big, 20).rod('body', 'black', r * big, z0 + .05, z0 + .075, h, 0, r * .66, 20).rod('body', 'black', r * .66, z1 - .07, z1 - .05, h, 0, r * .95, 20).rod('body', 'black', r * .95, z1 - .05, z1, h, 0, r * .95, 20);
-  k.rod('body', 'glass', r * big * .88, z0 - .0015, z0, h, 0, r * big * .88, 20).rod('body', 'glass', r * .8, z1, z1 + .0015, h, 0, r * .8, 20); const m = (z0 + z1) / 2;
+  const h = y + r + .02; k.rod('body', 'black', r * .66, z0 + .05, z1 - .05, h, 0, r * .66, k.far ? 14 : 36).rod('body', 'black', r * big, z0, z0 + .05, h, 0, r * big, k.far ? 14 : 36).rod('body', 'black', r * big, z0 + .05, z0 + .075, h, 0, r * .66, k.far ? 14 : 36).rod('body', 'black', r * .66, z1 - .07, z1 - .05, h, 0, r * .95, k.far ? 14 : 36).rod('body', 'black', r * .95, z1 - .05, z1, h, 0, r * .95, k.far ? 14 : 36);
+  k.rod('body', 'glass', r * big * .88, z0 - .0015, z0, h, 0, r * big * .88, k.far ? 14 : 36).rod('body', 'glass', r * .8, z1, z1 + .0015, h, 0, r * .8, k.far ? 14 : 36); const m = (z0 + z1) / 2;
   k.box('body', 'steel', .02, .02, .024, 0, h + r * .66 + .004, m).box('body', 'steel', .02, .02, .024, r * .66 + .004, h, m); for (const z of [m - .055, m + .05]) k.ring('body', 'steel', r * .66 + .005, r * .6, z - .009, z + .009, h).box('body', 'steel', .022, h - r * .6 - y, .018, 0, (y + h - r * .6) / 2, z);
   return { line: h };
 }
@@ -144,25 +156,28 @@ const MAKE = {
   },
 };
 Object.assign(MAKE, arsenal({ reflex, scope, muzzle, lower }));
-const cache = {};
-function made(id, p) {
-  const key = id + Object.values(p); if (cache[key]) return cache[key];
-  const k = new Kit(), data = MAKE[id](k, p), geo = {}; for (const n in k.parts) geo[n] = mergeGeometries(k.parts[n]); geo.arms = mergeGeometries([geo.body, geo.bolt]);
+const cache = {}, STEEL = steel({ reflex, scope, muzzle }), maker = id => STEEL[id] && arrived(id) && !plain ? STEEL[id] : MAKE[id];
+const join = list => { if (!list.length) return new THREE.BufferGeometry(); if (list.some(g => g.index)) for (const g of list) if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); return mergeGeometries(list); }; // shapes from files share their corners
+function made(id, p, far = false) {
+  const from = maker(id), file = from === STEEL[id], key = id + file + (far && file) + Object.values(p); if (cache[key]) return cache[key];
+  const k = new Kit(far && file), data = from(k, p), geo = {}; for (const n in k.parts) geo[n] = join(k.parts[n]); geo.arms = k.parts.bolt.length ? join([geo.body, geo.bolt]) : geo.body;
   for (const list of Object.values(k.parts)) list.forEach(g => g.dispose()); return cache[key] = { geo, data };
 }
+// Asks for the large pictures of a weapon that is about to be in the player's hands. Only four fit, so never for all of them.
+export const closeUp = id => { skins?.near(id); };
 // A weapon to hold. `simple` joins the bolt to the body (other players). userData: hand positions, muzzle, line of sight and the moving parts.
 export function weaponModel(id, saved, simple = false, material = gunMaterial) {
-  const { geo, data } = made(id, picks(id, saved)), g = new THREE.Group(), body = new THREE.Mesh(simple ? geo.arms : geo.body, material), mag = new THREE.Mesh(geo.mag, material), bolt = simple ? null : new THREE.Mesh(geo.bolt, material);
+  const { geo, data } = made(id, picks(id, saved), simple), g = new THREE.Group(), body = new THREE.Mesh(simple ? geo.arms : geo.body, material), mag = new THREE.Mesh(geo.mag, material), bolt = simple ? null : new THREE.Mesh(geo.bolt, material);
   g.add(body, mag); if (bolt) g.add(bolt); mag.visible = !data.tube; g.userData = { ...data, id, parts: { body, mag, bolt } };
   if (data.dot && !simple) { const lens = new THREE.Mesh(new THREE.PlaneGeometry(data.dot.w * 2, data.dot.h * 2), lensMaterial); lens.position.set(0, data.line, data.dot.z); g.add(lens); }
   return g;
 }
 // Its own small renderer: pictures for menus, and the turning weapon on the equipment screen.
-let room; const pictures = {};
+let room;
 function showroom() {
-  if (room) return room; const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), s = new THREE.Scene(), mat = paint(), pm = new THREE.PMREMGenerator(r); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
+  if (room) return room; const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), s = new THREE.Scene(), u = uniforms(), mat = paint(u), pm = new THREE.PMREMGenerator(r); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
   mat.envMap = pm.fromScene(new RoomEnvironment(), .04).texture; mat.envMapIntensity = 1.1; pm.dispose(); const sun = new THREE.DirectionalLight(0xfff1dc, 3.4), rim = new THREE.DirectionalLight(0x9fd0ff, 2.2); sun.position.set(-3, 4, 2); rim.position.set(2, 2, -3); s.add(sun, rim, new THREE.HemisphereLight(0xffffff, 0x8899a0, .9));
-  return room = { r, s, mat, cam: new THREE.OrthographicCamera(-.6, .6, .24, -.24, .1, 10), pivot: new THREE.Group() };
+  return room = { r, s, mat, skins: new Skins(r, u), cam: new THREE.OrthographicCamera(-.6, .6, .24, -.24, .1, 10), pivot: new THREE.Group() };
 }
 function draw(id, saved, width, height, yaw, pitch, half) {
   const { r, s, mat, cam, pivot } = showroom(), w = weaponModel(id, saved, false, mat), box = new THREE.Box3().setFromObject(w), c = box.getCenter(new THREE.Vector3()), size = Math.max(.24, half ?? (box.max.z - box.min.z) * .54, (box.max.y - box.min.y) * .6 * width / height);
@@ -170,16 +185,31 @@ function draw(id, saved, width, height, yaw, pitch, half) {
   w.position.copy(c).negate(); pivot.clear(); pivot.add(w); pivot.rotation.set(0, yaw, 0); cam.position.set(-3 * Math.cos(pitch), 3 * Math.sin(pitch), 0); cam.lookAt(0, 0, 0); s.add(pivot); r.render(s, cam);
 }
 const SPAN = { ziz: .3, m9: .3, ofek: .72, svd: .72, uzi: .5 }; // half of what the picture shows, in metres
-export function weaponThumbs(ids) {
-  const out = {}; for (const id of ids) { const key = id + Object.values(picks(id, settings.builds[id])); if (!pictures[key]) { draw(id, settings.builds[id], 480, 195, .16, .14, SPAN[id] ?? .62); pictures[key] = room.r.domElement.toDataURL(); } out[id] = pictures[key]; } return out;
+// Drawing costs time, so nothing is drawn while somebody plays: the usual build of every weapon is a file (assets/weapons/pics/, made with `portrait`), and a build of his own is drawn once in the menus and kept in the browser.
+const STORE = 'kav-maga-pictures', calm = async ms => { do await new Promise(r => setTimeout(r, ms)); while ((document.body.dataset.screen ?? 'game') === 'game'); }, buildKey = id => id + Object.values(picks(id, settings.builds[id])), usual = id => buildKey(id) === id + Object.values(picks(id));
+const pictures = (() => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } })();
+export function portrait(id, saved) { draw(id, saved, 480, 195, .16, .14, SPAN[id] ?? .62); return room.r.domElement.toDataURL('image/webp', .85); }
+export const weaponThumbs = ids => Object.fromEntries(ids.map(id => [id, !usual(id) && pictures[buildKey(id)] || `${HOME}pics/${id}.webp`]));
+async function drawOwn() {
+  const ids = Object.keys(WEAPONS).filter(id => !usual(id)), keep = new Set(ids.map(buildKey)); for (const k in pictures) if (!keep.has(k)) delete pictures[k];
+  for (const id of ids) if (!pictures[buildKey(id)]) { await calm(60); if (room.r.domElement.isConnected) return; pictures[buildKey(id)] = portrait(id, settings.builds[id]); } try { localStorage.setItem(STORE, JSON.stringify(pictures)); } catch { /* no room: they last until the page is closed */ }
+}
+// The equipment screen has a renderer of its own. It is prepared while the menu waits for the player, one small step at a time.
+let set; export function openShowroom() {
+  return set ??= (async () => {
+    await calm(1500); const { r, s, mat, cam, skins: own } = showroom(); await calm(60);
+    if (!plain) for (let i = 0; ; i++) try { await own.open(); break; } catch (e) { if (i > 2) { console.warn('weapon pictures', e); break; } await calm(3000); }
+    await calm(60); const g = weaponModel(settings.primary, settings.builds[settings.primary], false, mat); try { await r.compileAsync(g, cam, s); } catch { /* it is built when it is drawn */ } await drawOwn();
+  })();
 }
 // Pictures for the equipment screen: one upgrade in full colour on a dark weapon. Same scale for all options of a slot.
-const pieces = {}; let shade;
+const pieces = {}, REAR = { shaham: -.14, ziz: .05, m9: .05, uzi: .12 }; let shade;
 function piece(id, slot, key) {
-  const name = id + slot + key; if (pieces[name]) return pieces[name]; const k = new Kit(); const data = MAKE[id](k, picks(id, { [slot]: key })), want = slot === 'grip' ? (key === 'fore' ? 'fore' : 'stock') : slot;
+  const name = id + slot + key; if (pieces[name]) return pieces[name]; const k = new Kit(); const data = maker(id)(k, picks(id, { [slot]: key })), want = slot === 'grip' ? (key === 'fore' ? 'fore' : 'stock') : slot;
   const on = [], off = []; for (const part in k.parts) for (const g of k.parts[part]) if (part === 'mag' && data.tube) g.dispose(); else if (g.tag === want) on.push(g); else off.push(g);
-  const box = new THREE.Box3(); for (const g of on) { g.computeBoundingBox(); if (key !== 'iron' || g.boundingBox.min.z > 0) box.union(g.boundingBox); } // iron sights: look at the rear one
-  const geo = mergeGeometries(on), rest = mergeGeometries(off); [...on, ...off].forEach(g => g.dispose()); const c = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()); let half = Math.max(d.y, d.z) * .5 + .03;
+  const bare = !on.length; if (bare) on.push(...off.splice(0)); const box = new THREE.Box3(); for (const g of on) { g.computeBoundingBox(); if (key !== 'iron' || g.boundingBox.min.z > 0) box.union(g.boundingBox); } // iron sights: look at the rear one
+  const geo = join(on), rest = join(off); [...on, ...off].forEach(g => g.dispose()); const c = box.getCenter(new THREE.Vector3()), d = box.getSize(new THREE.Vector3()); let half = Math.max(d.y, d.z) * .5 + .03;
+  if (slot === 'sight' && bare) { half = .1; c.set(0, data.line - .02, REAR[id] ?? 0); } // its own sights are part of the body
   if (slot === 'barrel') { half = .17; c.set(0, data.bore, made(id, picks(id)).data.muzzle - .02); }    // same frame for all barrels, so the length shows
   return pieces[name] = { geo, rest, c, half: Math.max(half, .075) };
 }
@@ -195,9 +225,9 @@ export function weaponBench(stage, getId, tiles) {
     const h = w > 1 ? half / w : half, x = w > 1 ? half : half * w; cam.left = -x; cam.right = x; cam.top = h; cam.bottom = -h; cam.updateProjectionMatrix(); pivot.rotation.set(0, turn, 0); cam.position.set(-3 * Math.cos(tip), 3 * Math.sin(tip), 0); cam.lookAt(0, 0, 0); r.render(s, cam);
   };
   const loop = now => {
-    if (!cv.isConnected) { r.setScissorTest(false); return; } const dt = Math.min(.1, (now - before) / 1000); before = now; if (!still) clock += dt; if (!grab) { yaw *= Math.exp(-1.2 * dt); pitch += (.12 - pitch) * (1 - Math.exp(-1.2 * dt)); }
+    if (!cv.isConnected) { r.setScissorTest(false); drawOwn(); return; } const dt = Math.min(.1, (now - before) / 1000); before = now; if (!still) clock += dt; if (!grab) { yaw *= Math.exp(-1.2 * dt); pitch += (.12 - pitch) * (1 - Math.exp(-1.2 * dt)); }
     const dpr = Math.min(devicePixelRatio, 1.5); if (cv.width !== Math.floor(innerWidth * dpr) || cv.height !== Math.floor(innerHeight * dpr)) { r.setPixelRatio(dpr); r.setSize(innerWidth, innerHeight, false); } r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.clear(); r.setScissorTest(true); s.add(pivot);
-    const id = getId(), gun = weaponModel(id, settings.builds[id], false, mat), box = new THREE.Box3().setFromObject(gun), size = box.getSize(new THREE.Vector3()), b = stage.getBoundingClientRect(); gun.position.copy(box.getCenter(new THREE.Vector3())).negate(); pivot.clear(); pivot.add(gun); view(stage, Math.max(size.z * .54, size.y * .62 * b.width / b.height), yaw + Math.sin(clock * .7) * .3, pitch);
+    const id = getId(); room.skins.near(id); const gun = weaponModel(id, settings.builds[id], false, mat), box = new THREE.Box3().setFromObject(gun), size = box.getSize(new THREE.Vector3()), b = stage.getBoundingClientRect(); gun.position.copy(box.getCenter(new THREE.Vector3())).negate(); pivot.clear(); pivot.add(gun); view(stage, Math.max(size.z * .54, size.y * .62 * b.width / b.height), yaw + Math.sin(clock * .7) * .3, pitch);
     const list = tiles(), half = {}; for (const t of list) half[t.slot] = Math.max(half[t.slot] ?? 0, piece(id, t.slot, t.key).half); // magazines share one scale, so a big one looks big
     list.forEach((t, i) => { // comes off the weapon, turns a little, and clicks back into place
       const p = piece(id, t.slot, t.key), u = (clock / 4 + i * .29) % 1, away = still ? 0 : THREE.MathUtils.smoothstep(u, .5, .66) * (1 - THREE.MathUtils.smoothstep(u, .84, .93)), from = t.slot === 'grip' && t.key === 'fore' ? [0, -.09, 0] : t.slot === 'mag' && MAKE_TUBE(id) ? FROM.barrel : FROM[t.slot], reach = away * p.half / .12 * .6;

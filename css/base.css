@@ -23,7 +23,7 @@ legend{margin-bottom:8px;font-weight:400}
 .choices button,.quiet{padding:9px 20px;background:var(--ink2);font-weight:600}
 .choices button:hover,.quiet:hover{background:#2b4048}.choices button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
 button.go{align-self:flex-start;background:var(--self);color:var(--ink);font:700 38px/1 var(--display);padding:12px 40px}button.go:hover{background:#ffd685}
-.brief{margin-top:-12px}.note{color:var(--dim);max-width:62ch}.note:empty{display:none}.bad{color:#ff9d88}
+.brief{margin-top:-12px}.note{color:var(--dim);max-width:62ch}.note:empty{display:none}.note a{color:inherit;text-underline-offset:3px}.note a:hover,.note a:focus-visible{color:#fff}.bad{color:#ff9d88}
 .row{display:flex;gap:14px;align-items:center}
 .slider{display:grid;grid-template-columns:150px 1fr 60px;gap:16px;align-items:center}.slider input[type=range]{accent-color:var(--self);width:100%}
 input[type=text],input[type=number]{background:var(--ink2);border:1px solid #4b6168;padding:8px 12px;min-width:0}output{font-variant-numeric:tabular-nums}

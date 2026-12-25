@@ -18,13 +18,20 @@ Positions travel as bytes (packAll in js/net/sync.js, 30 times a second, about 5
 Test in a separate room with `?room=anything`, never in the open one.
 
 ## Fingers
-On phones, tablets and iPads js/ui/touch.js draws a stick and buttons (css/touch.css). They press the same keys as the keyboard (`press` and `lift` in js/main.js), so the match and the network know nothing about it. js/ui/arrange.js lets the player move, resize and hide them (`settings.touchLayout`). `hands()` says whether this player uses his fingers. In the display (js/ui/hud.js) write a hint for both: `say(with keys, with fingers)`.
+On phones, tablets and iPads js/ui/touch.js draws a stick and buttons (css/touch.css). They press the same keys as the keyboard (`press` and `lift` in js/main.js), so the match and the network know nothing about it. js/ui/arrange.js lets the player move, resize and hide all of them, the stick, fire and aim included (`settings.touchLayout`). `settings.touchAim` picks how the aim button works: a press, or aim while held and drag to turn (`touchAimSens`). `hands()` says whether this player uses his fingers. In the display (js/ui/hud.js) write a hint for both: `say(with keys, with fingers)`.
 Classes of buttons start with `t-`, `at-` or `is-`: short names like `left` and `hurt` already belong to css/hud.css.
 
 ## Maps
 Large maps are prepared once into a light package: see "Maps" in docs/CONTRACT.md. `?map=id` opens the game on a map from maps/maps.json.
 
 The large map "הרובע" is written in code: js/game/town.js (layout), props.js (furniture, cars, plants), bricks.js (the builder). `layTown()` runs in Node too. After moving anything there: `node --import ./modules.mjs ../tools/check-routes.mjs --town` from server/, every route must pass. Railings and wire fences are BODY in solid.js: they stop bodies, not bullets or sight.
+
+## Weapons
+The ten weapons are models from files: assets/weapons/<id>.bin (shape), `all*.webp` (small pictures of all, for a distance and for others), `full/` and `half/` (large pictures, only for the weapon in the player's hands, four at a time: `closeUp(id)` in js/game/models.js), `pics/` (ready pictures for the choice after death). Sources and licences: assets/weapons/CREDITS.md, keep it true; only CC0 or CC BY.
+js/game/steel.js puts them together with the upgrades, js/game/skins.js holds the pictures on the card. js/game/arsenal.js still builds every weapon in code, for when a file does not arrive.
+The numbers `grip`, `fore`, `magAt`, `charge`, `slide`, `butt` in steel.js must be the same in js/sim/grips.js, and the lengths in js/sim/reach.js.
+To make them again: art/weapons/build.mjs (shapes) and paint.py (pictures) from the downloaded models, which are not kept here.
+Nothing of the equipment screen's own renderer may be drawn while somebody plays: it holds the picture up (`calm` in models.js).
 
 ## Characters
 The soldiers are assets/soldier.glb + js/game/soldier.js. Extra characters with their own recorded clips and face live in js/game/cast.js (list `CAST`) and assets/characters/<id>/.

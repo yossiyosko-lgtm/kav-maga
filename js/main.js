@@ -7,7 +7,8 @@ import { on } from './core/bus.js';
 import { settings, set } from './core/settings.js';
 import { unlock, play } from './core/audio.js';
 import * as announcer from './core/announcer.js';
-import { weaponThumbs, weaponModel } from './game/models.js';
+import { weaponModel, loadWeapons, openShowroom } from './game/models.js';
+import { askSteel } from './game/steel.js';
 import { WEAPONS } from './core/weapons.js';
 import { warm } from './game/warm.js';
 import { paintSurfaces } from './game/surface.js';
@@ -44,7 +45,7 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
 const grab = async () => { if (settings.raw) try { return await canvas.requestPointerLock({ unadjustedMovement: true }); } catch (e) { if (e.name !== 'NotSupportedError') throw e; } return canvas.requestPointerLock(); };
 async function lock(clicked) { if (touch.hands()) return touch.full(); try { await grab(); } catch { if (clicked) locks = false; /* browser enforces a short delay after Esc: clicking the view retries */ } }
 
-function start(opts) { unlock(); weaponThumbs(Object.keys(WEAPONS)); // pictures of the current upgrades, ready before the first death
+function start(opts) { unlock();
   leaveStand(); match?.dispose(); release(); match = new Match(world, opts); if (opts?.net) room.match = match; cast.dress(match); paused = false; announcer.begin(); hud.mount(); screens.hide(); document.activeElement?.blur(); lock(); }
 // The character screen: who stands there and what he does. js/ui/screens.js changes it, step() draws it.
 const show = { id: settings.character, clip: 'Idle', from: 0, missing: false, gun: () => weaponModel(settings.primary, settings.builds[settings.primary], true) };
@@ -100,15 +101,15 @@ function step(now, draw = true) {
 const beat = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 30)'], { type: 'text/javascript' })));
 beat.onmessage = () => { if (room.state === 'off') return; if (match?.net && match.phase !== 'ended' && performance.now() - prev > 45) step(performance.now(), false); online.tick(); };
 try {
-  const listed = fetch('maps/maps.json', { cache: 'no-cache' }).then(r => r.json()); listed.catch(() => {}); // on its way while the sky is painted
-  world = new World(canvas); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds', 'shake', 'character', 'touch', 'touchSens', 'touchSize', 'touchLayout', 'autoFire'].includes(e.key)) applySettings(); if (e.key === 'quality') cast.gather(world); if (e.key === 'touchSize') touch.scale(); });
+  const listed = fetch('maps/maps.json', { cache: 'no-cache' }).then(r => r.json()); listed.catch(() => {}); askSteel(); // on their way while the sky is painted
+  world = new World(canvas); const arms = loadWeapons(world.renderer); applySettings(); on('settings', e => { if (!['primary', 'secondary', 'mode', 'bots', 'difficulty', 'name', 'map', 'sens', 'volume', 'voice', 'builds', 'shake', 'character', 'touch', 'touchSens', 'touchSize', 'touchLayout', 'touchAim', 'touchAimSens', 'autoFire'].includes(e.key)) applySettings(); if (e.key === 'quality') cast.gather(world); if (e.key === 'touchSize' || e.key === 'touchAim') touch.scale(); });
   on('choose', e => match?.choose(e.id));
   try { maps = [BUILTIN, TOWN, ...await listed]; } catch (e) { console.warn('maps.json', e); }
   shared = maps.find(m => m.online && m.pack) ?? BUILTIN; const mine = await saved(); if (mine) maps.push(mine);
   const asked = new URLSearchParams(location.search).get('map') ?? settings.map, wanted = maps.find(m => m.id === asked) ?? BUILTIN; if (wanted.builtin) paintSurfaces(world.renderer, !!wanted.town).catch(() => {}); // the walls are painted while the soldiers are still on their way
-  ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(e => { if (e.loaded) ltext.textContent = `טוען את הלוחמים… ${(e.loaded / 1048576).toFixed(1)} מגה`; }); const others = cast.gather(world); weaponThumbs(Object.keys(WEAPONS));
+  ltext.textContent = 'טוען את הלוחמים…'; await loadSoldier(e => { if (e.loaded) ltext.textContent = `טוען את הלוחמים… ${(e.loaded / 1048576).toFixed(1)} מגה`; }); const others = cast.gather(world); ltext.textContent = 'טוען את הנשקים…'; await arms;
   try { await loadMap(wanted); } catch (e) { console.error(e); await loadMap(BUILTIN, false); }
   loading.hidden = false; ltext.textContent = 'מחמם את המנוע…'; await Promise.race([others, new Promise(r => setTimeout(r, 3000))]); /* on a slow line the extra character arrives later, by himself */ await warm(world, hud); loading.hidden = true;
-  screens.menu(); prev = performance.now(); world.renderer.setAnimationLoop(t => step(t));
+  screens.menu(); prev = performance.now(); world.renderer.setAnimationLoop(t => step(t)); openShowroom();
   window.__game = { room, get match() { return match; }, world, input, keys, taps, step };
 } catch (e) { console.error(e); loading.hidden = false; ltext.textContent = 'המשחק לא עלה. צריך דפדפן עם WebGL וחיבור לאינטרנט.'; }

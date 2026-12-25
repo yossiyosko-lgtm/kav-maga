@@ -2,9 +2,9 @@
 import { Vector3 } from 'three';
 export const STEEP = 1.5;                  // radians: how far down a barrel can be turned
 const MARGIN = .24;                        // metres: from the middle of the body to the butt, and what stays free in front of the muzzle (a lean, a step, a wall at an angle)
-// Metres from the butt to the muzzle, as built in js/game/models.js: butt to origin, origin to the end of the plain barrel, and the brake on it
-const SIZE = { shaham: [.4, .61, .055], tzira: [.34, .32, 0], raam: [.41, .66, 0], ofek: [.45, .72, .055], ziz: [.5, .15, 0],
-  m16: [.4, .585, .044], uzi: [.36, .262, 0], m1014: [.415, .6, 0], svd: [.432, .73, .066], m9: [.5, .14, 0] }, MORE = { long: .11, quiet: .192, choke: .05 };
+// Metres from the butt to the muzzle, as built in js/game/steel.js: butt to origin, origin to the end of the plain barrel, and the brake on it
+const SIZE = { shaham: [.4, .47, 0], tzira: [.38, .321, 0], raam: [.385, .665, 0], ofek: [.45, .781, 0], ziz: [.5, .105, 0],
+  m16: [.4, .598, 0], uzi: [.41, .229, 0], m1014: [.39, .605, 0], svd: [.435, .696, .066], m9: [.5, .128, 0] }, MORE = { long: .11, quiet: .192, choke: .05 };
 export function barrelLength(id, picks) { const [butt, barrel, brake] = SIZE[id] ?? SIZE.shaham, kind = picks?.barrel; return butt + barrel + (MORE[kind] ?? 0) + (kind === 'quiet' || kind === 'choke' ? 0 : brake); }
 const dir = new Vector3(), hold = new Vector3();
 // 0: the barrel is free. Above 0: how far it has to be turned down so that its tip stays on this side of the wall (1 = STEEP). eye: where he looks from, with the lean.
